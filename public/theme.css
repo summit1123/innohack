@@ -126,6 +126,7 @@ dialog::backdrop{background:#11241e84}.paper-top{justify-content:space-between;c
 .price-note h3{margin:0 0 5px;font:700 16px var(--game)}.price-note p{margin:0}
 #paper small{color:#526457}
 #show-paper{display:flex;margin:14px 0 0 auto;border-color:#365448;background:#28493b;color:#fff5df}
+.offer-link{color:#25392d;background:#f4d7a8;border-color:#f9e7c6}
 .end .judgment{color:#e4cda6;font-size:14px}
 .trust-meter.rise i{animation:meter-rise .68s cubic-bezier(.16,.77,.25,1) both}
 .trust-meter.rise i::after{content:'';position:absolute;right:0;top:50%;width:8px;height:8px;border-radius:50%;background:#fff6df;box-shadow:0 0 9px 2px var(--tone);animation:meter-glint .85s ease-out both}

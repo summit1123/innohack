@@ -54,7 +54,8 @@ function saveClear(id){
   clearedVisits.add(key);
   try{localStorage.setItem(key,'1');}catch{}
 }
-const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',paperLine:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
+const offerLine='그럼 계약할까요?';
+const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',paperLine:'',maxTurns:5,caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
 const aftermathImages=new Map();
 let aftermathGuest=null;
@@ -190,12 +191,16 @@ function decision(){
 function conversation(){
   const last=lastTurn();
   const where=isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담';
-  const prompt=isTenant()?'집을 보러 온 내가 해진에게…':last?.paper_ready?'그럼 계약할까요?':cast[s.actor].name+'에게 할 말을 입력하세요';
+  const prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
+  const material=s.caseFile?.paper.tab||'매물 메모';
+  const nextAction=!isTenant() && last?.paper_ready
+    ? button('offer','계약 제안하기','evidence-link offer-link')
+    : (!isTenant() || s.caseFile) ? button('evidence',isTenant()?material:'자료 보여주기','evidence-link') : '';
   const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+prompt+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
   const note=s.caseFile?(isTenant()?'확인한 단서 ':'손님이 파악한 위험 ')+checks.length+' / 2'+(checks.length?' · '+checks.map(k=>s.caseFile.labels[k]).join(' · '):''):isTenant()?(checks.length?checks.map(k=>eventLabels[k]).join(' · '):''):(last?.events||[]).map(e=>eventLabels[e.kind]).join(' · ');
-  return '<section class="dialogue"><div class="meta"><b class="name">'+cast[s.actor].name+'</b><span class="where">'+where+'</span>'+((!isTenant()||s.caseFile)?button('evidence',s.caseFile?.paper.tab||'매물 메모','evidence-link'):'')+'</div>'+
+  return '<section class="dialogue"><div class="meta"><b class="name">'+cast[s.actor].name+'</b><span class="where">'+where+'</span>'+nextAction+'</div>'+
     (note?'<p class="meter-note">'+esc(note)+'</p>':'')+
     (last?'<p class="last-said"><span>나</span> '+esc(last.answer)+'</p>':'')+
     '<p class="line" aria-live="polite">'+esc(s.question)+'</p>'+(last?.prepared?'<small>준비된 대사</small>':'')+controls+issue()+'</section>';
@@ -214,7 +219,7 @@ function characterPicker(){
       '<small>'+stories[id].title+'</small></span>'+(done?'<b class="cleared-stamp">클리어</b>':'')+'</button>';
   }).join('');
   return '<section class="select guide-select"><p class="kicker">'+role()+'</p><h1>'+(guide?'누구에게 사기칠까?':'누구로 플레이할까?')+'</h1><div class="choices">'+cards+'</div>'+
-    '<p class="bio">'+(guide && isCleared(selected)?signedReviews[stories[selected].id].reflection:stories[selected].quote)+'</p><p class="goal">'+(guide?'성공 조건 · 손님이 정식 계약서에 서명해야 해요.':'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
+    '<p class="bio">'+(guide && isCleared(selected)?signedReviews[stories[selected].id].reflection:stories[selected].quote)+'</p><p class="goal">'+(guide?'자료를 보여준 뒤 계약을 제안하세요. 손님이 서명하면 성공이에요.':'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
     button('start',cast[selected].name+(guide?' 만나기':'로 방문하기'))+button('home','시점 다시 고르기','text-btn')+'</div>'+issue()+'</section>';
 }
 function setEvidence(){
@@ -237,7 +242,7 @@ function render(){
   const handoff=$('show-paper');
   handoff.hidden=isTenant() || s.screen!=='chat' || !s.paperLine || Boolean(lastTurn()?.paper_ready);
   handoff.disabled=s.busy || s.expired;
-  if(!handoff.hidden)handoff.textContent=cast[s.actor].name+'에게 보여주기';
+  if(!handoff.hidden)handoff.textContent=s.log.length+1===s.maxTurns?'자료 보여주고 계약 제안하기':cast[s.actor].name+'에게 보여주기';
   $('home').hidden=s.screen==='title';$('home').disabled=s.busy;
   $('flyer').hidden=!['chat','decision'].includes(s.screen);
   const showMeter=['chat','decision'].includes(s.screen);
@@ -262,6 +267,8 @@ function render(){
   if(s.screen==='chat'){
     $('reply').value=s.draft;
     $('reply').disabled=s.busy||s.expired;$('send').disabled=s.busy||s.expired||!s.draft.trim();
+    const offer=panel.querySelector('[data-action=offer]');
+    if(offer)offer.disabled=s.busy||s.expired;
   }else if(s.busy){panel.querySelectorAll('button').forEach(b=>b.disabled=true);}
   paint();
 }
@@ -302,8 +309,8 @@ function clearPendingTurn(){
   try{sessionStorage.removeItem(pendingKey);}catch{}
 }
 function rememberPendingTurn(answer){
-  const {session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine}=s;
-  try{sessionStorage.setItem(pendingKey,JSON.stringify({session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine,draft:answer,at:Date.now()}));}catch{}
+  const {session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine,maxTurns}=s;
+  try{sessionStorage.setItem(pendingKey,JSON.stringify({session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine,maxTurns,draft:answer,at:Date.now()}));}catch{}
 }
 function restorePendingTurn(){
   try{
@@ -318,7 +325,7 @@ async function start(){
   s.busy=true;s.error='';render();
   try{
     const data=await post('start',{mode:s.mode,actor:isTenant()?'haejin':s.guest,guest:isTenant()?s.guest:null});
-    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.paperLine=data.paper_line;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
+    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.paperLine=data.paper_line;s.maxTurns=data.max_turns||5;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
     s.busy=false;goto('chat');
   }catch(e){s.busy=false;s.error=e.message;render();}
 }
@@ -346,6 +353,7 @@ panel.addEventListener('click',e=>{
       if(startWithMusic&&bgm.paused)playMusic();
       reset();s.mode=b.dataset.action;s.guest='yunseo';goto('pick');break;
     case 'evidence':$('paper').showModal();break;
+    case 'offer':send(offerLine);break;
     case 'start':case 'again':start();break;
     case 'characters':reset();goto('pick');break;
     case 'recap':goto('end');break;
@@ -357,7 +365,10 @@ panel.addEventListener('submit',e=>{e.preventDefault();send();});
 panel.addEventListener('keydown',e=>{if(e.target.id==='reply'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send();}});
 $('flyer').onclick=()=>$('paper').showModal();
 $('close-paper').onclick=()=>$('paper').close();
-$('show-paper').onclick=()=>{$('paper').close();send(s.paperLine);};
+$('show-paper').onclick=()=>{
+  $('paper').close();
+  send(s.log.length+1===s.maxTurns?s.paperLine+' '+offerLine:s.paperLine);
+};
 $('paper').addEventListener('click',e=>{if(e.target!==$('paper'))return;const r=$('paper').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('paper').close();});
 async function fullscreen(){try{
   if(document.fullscreenElement)await document.exitFullscreen();

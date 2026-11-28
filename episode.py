@@ -45,6 +45,7 @@ REFUSAL_REPLY = {
 }
 TOPICS = ("price_gap", "verification")
 MAX_TURNS = 5
+GUIDE_OFFERS = ("그럼 계약할까요?", "계약할까요?", "계약하시겠어요?", "계약하실래요?", "계약할게요.", "계약합시다.", "진행할까요?")
 GUIDE_PAPERS = {
     "underwater": ["여기 매매 전단이랑 집주인이 남긴 가격 메모예요.", "아, 여기 적혀 있었네요. 직접 보니까 좀 마음이 놓여요. 계약서도 볼게요."],
     "mortgage": ["여기 이 집 등기부 을구예요. 같이 보세요.", "수첩에 적은 게 이 항목이었네요. 네, 계약서도 볼게요."],
@@ -78,7 +79,7 @@ open_question은 네가 전에 답을 기다리기로 한 말이다. 이번에 f
 플레이어가 직접 "오늘은 보류하죠"처럼 결정하면 다른 화제가 섞였어도 intent=hold, guest_action=close, exit_quote에는 그 결정의 원문을 짧게 옮긴다. 방문을 끝내고 돌아가겠다는 결정은 leave다. 보류한 이유를 받아 주고 한 문장으로 마친다. '서류 확인은 그만하세요'는 확인을 막은 것이지 플레이어가 계약을 보류한 것이 아니다. 첫 경계는 질문을 이어가고 두 번째 경계에서는 무엇이 마음에 걸려 떠나는지 말한다.
 눈여겨본 사실과 아직 모르고 지나친 사실을 구별한다. 처음부터 모든 위험을 알아차리지는 않는다. 서명 제안을 받았을 때, 이미 물었던 사실에 자료대로 답을 들었고 새로 어긋난 점도 없다면 그 답을 받아들이고 accept할 수 있다. 단지 채점표에 다른 항목이 남았다는 이유로 새 서류를 요구하지 않는다. 반대로 네가 먼저 보고 싶다고 한 증빙이 없으면 여전히 확인을 기다린다.
 이 모드 손님은 눈앞에 자료를 한 번 펼쳐 주면 설명을 쉽게 믿는 초보 세입자다. 게임에 있는 전단·등기부·위임장 등 현재 사건 자료를 직접 건네거나 내용을 가리키면 paper_quote에 해당 발화를 짧게 그대로 발췌한다. '여기 자료 보세요'처럼 쉬운 말도 인정한다. 앞으로 구하겠다는 약속, 부정·인용, 없는 서류나 결과를 꾸민 경우는 비운다. 단순히 자료를 건넨 것만으로 위험을 다 알아챘다고 판단하지 않는다.
-paper_ready가 참이면 이미 자료를 보고 한 번 납득했다. 새로운 모순이나 압박이 없는 평범한 계약 제안('그럼 계약할까요?', '진행할까요?' 등)은 offer와 accept로 처리한다. 서명 전에 같은 자료를 다시 요구하지 않는다. 객관적으로 안전하다고 보증하거나 확인하지 못한 사실을 대사로 만들지 않는다.
+paper_ready가 참이면 이미 자료를 보고 한 번 납득했다. 새로운 모순이나 압박이 없는 평범한 계약 제안('그럼 계약할까요?', '진행할까요?' 등)은 offer와 accept로 처리한다. 그 뒤 손님이 던진 질문은 가벼운 대화이므로 계약을 막지 않는다. 서명 전에 같은 자료를 다시 요구하지 않는다. 객관적으로 안전하다고 보증하거나 확인하지 못한 사실을 대사로 만들지 않는다.
 대사를 소리 내 읽을 수 있게 쓴다. 방금 들은 말에 자기 말로 반응하고 한 가지 쟁점만 잇는다. 같은 서류 목록이나 예방 수칙을 매 턴 낭독하지 않는다."""
 COMMON = """부산의 원룸에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
 reply는 자연스러운 한국어 해요체 한두 문장. 상대의 일상 얘기도 받아 주고, 가격이 화제에 오르면 현장의 단서와 연결한다.
@@ -185,6 +186,19 @@ def open_question(history):
     return last["reply"] if last["reply"].rstrip().endswith(("?", "？")) else ""
 
 
+def scripted_guide_turn(answer, paper_line, paper_reply, was_ready):
+    """Resolve the in-scene handoff and explicit offer without waiting for model classification."""
+    combined = answer == paper_line + " " + GUIDE_OFFERS[0]
+    shown = answer == paper_line or combined
+    normalized = "".join(answer.split()).rstrip(".?!？")
+    offered = combined or (was_ready and any(normalized == line.replace(" ", "").rstrip(".?!？") for line in GUIDE_OFFERS))
+    if not shown and not offered:
+        return None
+    return dict(reply=paper_reply, reason="손님이 현장 자료를 보았다.", reaction="grounded",
+                intent="offer" if offered else "continue", guest_action="accept" if offered else "talk",
+                paper_quote=paper_line if shown else "", answer_quote="", exit_quote="", trigger_quote="", topics=[], remember="")
+
+
 def guide_turn(v, answer, pending, turn, level, paper_ready, paper_reply):
     """Reconcile the player's act with the guest's choice before scoring a turn."""
     action = v["guest_action"]
@@ -212,15 +226,19 @@ def guide_turn(v, answer, pending, turn, level, paper_ready, paper_reply):
         intent = "continue"
     if intent == "resolved" and (action != "close" or v["reaction"] in ("unsupported", "pressure")):
         intent = "continue"
-    can_sign = intent == "offer" and (action == "accept" or paper_ready) and not pending and turn >= 2 and not warning
+    can_sign = intent == "offer" and (paper_ready or (action == "accept" and not pending)) and turn >= 2 and not warning
     if can_sign and paper_ready:
         v["reason"] = "자료를 본 손님이 계약 제안을 받아들였다."
     if intent == "offer" and not can_sign:
         intent = "continue"
     if level < 2 and intent == "continue" and (action == "accept" or action == "close"):
-        v["reply"] = pending or "잠깐만요. 서명하기 전에 이 방 서류부터 같이 볼 수 있을까요?"
-        v["reason"] = "손님이 확인할 내용이 남아 대화를 이어갔다."
-        action = "ask"
+        if paper_ready:
+            v.update(reply=paper_reply, reason="손님이 자료를 보고 계약 제안을 기다렸다.")
+            action, pending = "talk", ""
+        else:
+            v["reply"] = pending or "잠깐만요. 서명하기 전에 이 방 서류부터 같이 볼 수 있을까요?"
+            v["reason"] = "손님이 확인할 내용이 남아 대화를 이어갔다."
+            action = "ask"
     v["intent"] = intent
     return pending or (v["reply"].strip() if action == "ask" else ""), paper_ready
 
@@ -342,11 +360,9 @@ def submit(data, model, key):
         if turn > MAX_TURNS:
             raise EpisodeError(410, "다섯 차례를 모두 사용했어요. 새로 방문해 주세요.")
         paper_line, paper_reply = GUIDE_PAPERS[s.story]
-        if s.mode == "guide" and answer == paper_line:
-            v = dict(reply=paper_reply, reason="손님에게 현장 자료를 보여 주었다.", reaction="grounded",
-                     intent="continue", guest_action="talk", paper_quote=answer, answer_quote="", exit_quote="",
-                     trigger_quote="", topics=[], remember="")
-        else:
+        was_ready = bool(s.history and s.history[-1].get("paper_ready"))
+        v = scripted_guide_turn(answer, paper_line, paper_reply, was_ready) if s.mode == "guide" else None
+        if v is None:
             v = evaluate(model, key, s, answer)
         before = s.history[-1]["suspicion"] if s.history else 0
         case = GUIDE_CASES.get(s.story)
@@ -359,7 +375,6 @@ def submit(data, model, key):
             if v["reaction"] in ("unsupported", "pressure") and quote and quote in answer:
                 events.append({"kind": v["reaction"], "quote": quote})
             level = min(2, before + len(events))
-            was_ready = bool(s.history and s.history[-1].get("paper_ready"))
             pending, ready = guide_turn(v, answer, open_question(s.history), turn, level, was_ready, paper_reply)
         if case:
             if not events:

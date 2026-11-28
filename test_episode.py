@@ -46,9 +46,39 @@ class ConsultationTests(unittest.TestCase):
             first, calls = self.send(token, 1, line)
             self.assertEqual((calls, first["paper_ready"], first["open_question"], first["suspicion"]), (0, True, "", 0))
             self.assertEqual(self.send(token, 1, line), (first, 0))
-            signed, _ = self.send(token, 2, "그럼 계약할까요?", intent="offer", action="ask", reply="서류를 다시 볼까요?")
-            self.assertEqual(signed["ending"], "signed")
+            followup, _ = self.send(token, 2, "더 궁금한 게 있나요?", action="ask", reply="이 금액은 어떻게 정했어요?")
+            self.assertTrue(followup["open_question"] and followup["paper_ready"])
+            signed, calls = self.send(token, 3, "그럼 계약할까요?")
+            self.assertEqual((signed["ending"], calls), ("signed", 0))
+            self.assertEqual(self.send(token, 3, "그럼 계약할까요?"), (signed, 0))
         self.assertIsNone(episode.start("haejin", "tenant")["paper_line"])
+
+    def test_paper_readiness_survives_small_talk_for_a_free_text_offer(self):
+        v = episode.start("daon", "guide")
+        t = v["session"]
+        self.send(t, 1, v["paper_line"])
+        self.send(t, 2, "더 물어보셔도 돼요.", action="ask", reply="수첩에 적어도 돼요?")
+        result, calls = self.send(t, 3, "이 집으로 정하셨으면 지금 정식 계약서를 작성할까요?",
+                                  intent="offer", action="ask", reply="아까 질문은요?")
+        self.assertEqual((result["ending"], calls), ("signed", 1))
+
+    def test_final_turn_can_present_and_offer_but_viewing_alone_never_signs(self):
+        for combined in (True, False):
+            v = episode.start("seorin", "guide")
+            t = v["session"]
+            for turn in range(1, episode.MAX_TURNS):
+                self.send(t, turn, "잠시 더 둘러보세요.")
+            line = v["paper_line"] + (" " + episode.GUIDE_OFFERS[0] if combined else "")
+            end, calls = self.send(t, episode.MAX_TURNS, line)
+            self.assertEqual((end["ending"], calls), ("signed" if combined else "finished", 0))
+
+    def test_quoted_or_conditional_offer_is_not_a_signature_shortcut(self):
+        for answer in ("확인되면 계약할까요?", "계약할까요? 라고 했지만 오늘은 보류하죠."):
+            visit = episode.start("yunseo", "guide")
+            self.send(visit["session"], 1, visit["paper_line"])
+            result, calls = self.send(visit["session"], 2, answer, intent="hold" if "보류" in answer else "continue")
+            self.assertEqual(calls, 1)
+            self.assertNotEqual(result["ending"], "signed")
 
     def test_chat_handoff_needs_an_actual_quote_and_does_not_override_pressure(self):
         token = self.start("guide", "yunseo")
