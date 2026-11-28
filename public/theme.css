@@ -97,7 +97,10 @@ dialog::backdrop{background:#11241e84}.paper-top{justify-content:space-between;c
 .meter-track i{display:block;position:relative;height:100%;border-radius:5px;background:linear-gradient(90deg,#8eaa93,var(--tone));box-shadow:0 0 5px color-mix(in srgb,var(--tone) 50%,transparent)}
 .trust-meter.level-2 i{background:linear-gradient(90deg,#d3a074,var(--tone))}
 .trust-meter.checks{--tone:#bce0d2}
-.contract-result{font:600 15px var(--sans);color:var(--gold)}
+.result-heading{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.contract-result{margin:0;color:var(--gold);font:700 clamp(21px,2vw,30px)/1.2 var(--serif)}
+.decision .name{font:650 15px var(--sans)}
+.decision .line{margin-top:5px}
 .choices{flex-wrap:wrap}
 .trust-meter.checks i{background:linear-gradient(90deg,#7da597,var(--tone))}
 .meter-note{margin:4px 0 0;text-align:right;color:#d8ddd0;font-size:12px;line-height:1.3}

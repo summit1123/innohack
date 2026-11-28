@@ -19,7 +19,8 @@ OPENINGS = {
     "daon": "안녕하세요, 다온이에요. 골목을 그려 본 적은 있는데 이 집에 들어온 건 처음이네요. 여기 전세가 1억 2천이라고 하셨죠?",
     "haejin": "들어오세요. 햇빛이 이 시간에 제일 잘 들어요. 이 방 전세는 1억 2천만 원이에요.",
 }
-GUIDE_SIGNATURES = {
+SIGNED_REPLIES = {
+    "haejin": "네, 서명 확인했어요. 여기 302호 계약서 한 부 챙겨 가세요.",
     "yunseo": "그럼 오늘 계약할게요. 여기 제 이름 쓰면 되죠? …네, 서명했어요.",
     "seorin": "오늘 날짜로 계약할게요. 서명했어요. 제 계약서도 한 부 챙겨 갈게요.",
     "daon": "이제 진짜 이사하는구나. 좋아요, 오늘 계약할게요. 여기 서명했어요.",
@@ -210,7 +211,7 @@ def submit(data, model, key):
         if 0 < len(note) <= 80 and note in answer and note not in s.notes:
             s.notes = (s.notes+[note])[-4:]
         end = outcome(s.mode, v, level, turn, s.topics)
-        reply = GUIDE_SIGNATURES[s.actor] if s.mode == "guide" and end == "signed" else v["reply"].strip()
+        reply = SIGNED_REPLIES[s.actor] if end == "signed" else v["reply"].strip()
         record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else OPENINGS[s.actor],
                   "answer": answer, "reply": reply, "reason": v["reason"].strip(),
                   "checks": checks, "events": events, "misconception": s.mode == "tenant" and v["reaction"] == "misconception",

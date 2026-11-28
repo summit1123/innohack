@@ -36,8 +36,7 @@ function paint(dt=0) {
   const inConsultation=['chat','decision','end'].includes(s.screen);
   const tension=inConsultation && !isTenant() ? suspicion()/2 : 0;
   currentTension+= (tension-currentTension)*(reduction.matches?1:1-Math.exp(-dt*5));
-  let center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
-  if(centered && s.actor==='daon')center=w*(mobile?.42:.37);
+  const center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
   const height=Math.min(h*(mobile?1.18:short?1.58:1.40),w*(mobile?2.42:2.8));
   const top=h*(mobile?.061:short?.015:.053);
   const speaking = clock < speakUntil;
@@ -75,7 +74,7 @@ function meter(){
   const n=suspicion(),changed=n>displayedLevel,previousLevel=displayedLevel;
   displayedLevel=n;
   const label=isTenant()?'내가 짚은 항목':cast[s.actor].name+'의 의심';
-  const level=isTenant()?n+' / 2':lastTurn()?.ending?contractResult(lastTurn().ending):['대화 중','경계 중','상담 중단'][n];
+  const level=isTenant()?n+' / 2':['대화 중','경계 중','상담 중단'][n];
   return '<div class="trust-meter '+(isTenant()?'checks ':'')+'level-'+n+(changed?' rise':'')+'" role="meter" aria-label="'+label+'" aria-valuemin="0" aria-valuemax="2" aria-valuenow="'+n+'" aria-valuetext="'+level+'"><span>'+label+' <b>'+level+'</b></span><span class="meter-track"><i style="--from:'+previousLevel*50+'%;width:'+n*50+'%"></i></span></div>';
 }
 function contractResult(ending){
@@ -83,11 +82,16 @@ function contractResult(ending){
   return ending==='held'?'계약 보류':'계약 미체결';
 }
 const endingNames={stopped:'손님이 발길을 돌렸다',held:'오늘은 서명하지 않았다',signed:'계약서에 서명했다',finished:'서명 없이 방문을 마쳤다'};
+function decision(){
+  const last=lastTurn(), signed=last.ending==='signed';
+  return '<section class="dialogue decision"><div class="result-heading"><span class="where">302호 · 상담 결과</span><h2 class="contract-result">'+contractResult(last.ending)+'</h2></div>'+
+    '<b class="name">'+cast[s.actor].name+'</b><p class="line" aria-live="polite">'+esc(last.reply)+'</p>'+
+    '<div class="actions">'+button('recap',signed?'만기일 기록 보기 →':'상담 돌아보기 →')+'</div></section>';
+}
 function conversation(){
-  const last=lastTurn(),finished=s.screen==='decision';
+  const last=lastTurn();
   const where=isTenant()?'302호 · 방을 보러 온 날':'302호 · 손님과의 상담';
-  const controls=finished?'<div class="actions"><strong class="contract-result">'+contractResult(last.ending)+'</strong>'+button('recap',last.ending==='signed'?'만기일 기록 보기 →':'상담 돌아보기 →')+'</div>':
-    '<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+(isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요')+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
+  const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+(isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요')+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
   const note=isTenant()?(checks.length?checks.map(k=>eventLabels[k]).join(' · '):''):(last?.events||[]).map(e=>eventLabels[e.kind]).join(' · ');
@@ -110,8 +114,9 @@ function render(){
     case 'title':
       html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>계약 전,<br> 읽음.</h1><p class="synopsis">창가에 붙은 작은 전단 한 장. <br>같은 방을 두 사람의 입장에서 만난다.</p><div class="start-modes">'+button('guide','사기꾼으로 전세사기 배우기')+button('tenant','사기 당하기','secondary')+'</div>'+issue()+'</section>';break;
     case 'pick':
-      html='<section class="select"><p class="kicker">302호 방문 예약</p><h1>누구에게 사기칠까?</h1><div class="choices">'+['yunseo','seorin','daon'].map(id=>'<button class="choice" data-actor="'+id+'" aria-pressed="'+(id===s.actor)+'"><img alt="" src="art/cast/'+id+'/face.webp">'+cast[id].name+'</button>').join('')+'</div><p class="bio">'+cast[s.actor].bio+'</p>'+button('start',cast[s.actor].name+' 만나기 →')+issue()+'</section>';break;
-    case 'chat':case 'decision':html=conversation();break;
+      html='<section class="select"><p class="kicker">302호 방문 예약</p><h1>누구에게 사기칠까?</h1><div class="choices">'+['yunseo','seorin','daon'].map(id=>'<button class="choice" data-actor="'+id+'" aria-pressed="'+(id===s.actor)+'"><img alt="" src="'+Rig.assetUrl(id,'face.webp')+'">'+cast[id].name+'</button>').join('')+'</div><p class="bio">'+cast[s.actor].bio+'</p>'+button('start',cast[s.actor].name+' 만나기 →')+issue()+'</section>';break;
+    case 'chat':html=conversation();break;
+    case 'decision':html=decision();break;
     case 'end':html=recap();break;
   }
   panel.innerHTML=html;

@@ -10,15 +10,17 @@ const Rig = (() => {
     });
   }
 
+  function assetUrl(name,file){
+    return 'art/cast/'+name+'/'+file+(name==='daon'?'?v=original-parts-1':'');
+  }
+
   async function load(name) {
-    const dir = 'art/cast/' + name + '/';
-    const res = await fetch(dir + 'rig.json');
+    const res = await fetch(assetUrl(name,'rig.json'));
     if (!res.ok) throw new Error('캐릭터 자료 로드 실패');
     const rig = await res.json();
-    const [portrait,lids,speech,grip] = await Promise.all(
-      ['portrait','lids','speech','grip'].map(id => loadImage(dir+id+'.webp'))
-    );
-    return {...rig,name,portrait,lids,speech,grip};
+    const files=[...(rig.parts?Object.keys(rig.parts):['portrait']),'lids','speech','grip'];
+    const images=await Promise.all(files.map(id=>loadImage(assetUrl(name,id+'.webp'))));
+    return {...rig,name,...Object.fromEntries(files.map((id,i)=>[id,images[i]]))};
   }
 
   const clamp = x => Math.max(0,Math.min(1,x));
@@ -39,16 +41,24 @@ const Rig = (() => {
     ctx.drawImage(image,col*box.w,row*box.h,box.w,box.h,box.x,box.y,box.w,box.h);
   }
 
-  // Rebuild only the hand region when its pose changes. Drawing expressions onto
-  // the same registered portrait keeps the eyes, mouth, hair and shoulders together.
   const figure=document.createElement('canvas');
   const ink=figure.getContext('2d');
+  const face=document.createElement('canvas');
+  const faceInk=face.getContext('2d');
   let lastRig=null, lastHand=-1, lastEyes=-1, lastMouth=-1;
 
   function compose(rig,mood,blink,opening,grip) {
+    const layered=Boolean(rig.parts);
+    const body=layered?rig.torso:rig.portrait;
+    const origin=layered?rig.parts.torso:{x:0,y:0};
     if(lastRig!==rig){
       figure.width=rig.width;figure.height=rig.height;
-      ink.drawImage(rig.portrait,0,0);
+      ink.drawImage(body,origin.x,origin.y);
+      if(layered){
+        const head=rig.parts.head;
+        face.width=rig.width;face.height=head.y+rig.head.height;
+        faceInk.drawImage(rig.head,head.x,head.y);
+      }
       lastRig=rig;lastHand=lastEyes=lastMouth=-1;
     }
     const box=rig.hand, count=box.rows*box.cols;
@@ -57,7 +67,7 @@ const Rig = (() => {
       const unit=handStep/4,lower=Math.floor(unit),mix=unit-lower;
       ink.clearRect(box.x,box.y,box.w,box.h);
       if(handStep===0){
-        ink.drawImage(rig.portrait,box.x,box.y,box.w,box.h,box.x,box.y,box.w,box.h);
+        ink.drawImage(body,box.x-origin.x,box.y-origin.y,box.w,box.h,box.x,box.y,box.w,box.h);
       } else {
         // Sum premultiplied colors from adjacent grip poses without doubling
         // opacity at the moving sleeve or the outline of the bag.
@@ -73,17 +83,18 @@ const Rig = (() => {
       }
       lastHand=handStep;
     }
+    const features=layered?faceInk:ink;
     const emotion=Math.round(clamp(mood)*(rig.eyes.rows-1));
     const eye=Math.round(blink*(rig.eyes.cols-1));
     const eyesKey=emotion*rig.eyes.cols+eye;
     if(lastEyes!==eyesKey){
-      tile(ink,rig.lids,rig.eyes,eye,emotion);
+      tile(features,rig.lids,rig.eyes,eye,emotion);
       lastEyes=eyesKey;
     }
     const mouth=Math.round(opening*(rig.mouth.cols-1));
     const mouthKey=emotion*rig.mouth.cols+mouth;
     if(lastMouth!==mouthKey){
-      tile(ink,rig.speech,rig.mouth,mouth,emotion);
+      tile(features,rig.speech,rig.mouth,mouth,emotion);
       lastMouth=mouthKey;
     }
     return figure;
@@ -115,7 +126,23 @@ const Rig = (() => {
     ctx.rotate(angle);
     ctx.translate(-rig.width/2,-1030+nod*3.2);
     const tilt=pose.motion?emphasis*rig.side*(curious?.105:surprised?-.048:0):0;
-    if(tilt){
+    if(rig.parts){
+      ctx.drawImage(sprite,0,0);
+      const [nx,ny]=rig.neckPivot, [hx,hy]=rig.hairPivot;
+      const headAngle=tilt*.68+breath*.005+nod*.017;
+      ctx.save();
+      ctx.translate(nx,ny+nod*2);
+      ctx.rotate(headAngle);
+      ctx.translate(-nx,-ny);
+      ctx.save();
+      ctx.translate(hx,hy);
+      ctx.rotate(-tilt*.12+(pose.motion?Math.sin(t*1.45+rig.phase-.6)*.006:0));
+      ctx.translate(-hx,-hy);
+      ctx.drawImage(rig.hair,rig.parts.hair.x,rig.parts.hair.y);
+      ctx.restore();
+      ctx.drawImage(face,0,0);
+      ctx.restore();
+    }else if(tilt){
       // Ease the head turn into the shoulders; the lower torso stays planted.
       const neck=rig.neckY||420, blend=100;
       for(let bottom=neck-blend; bottom<neck; bottom+=10){
@@ -142,5 +169,5 @@ const Rig = (() => {
     ctx.restore();
     return {blink,emotion:mood,grip:clamp(grip)};
   }
-  return {loadImage,load,draw};
+  return {loadImage,assetUrl,load,draw};
 })();

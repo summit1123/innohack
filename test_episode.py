@@ -29,7 +29,7 @@ class ConsultationTests(unittest.TestCase):
         same, _ = self.send(tenant, 2, "전단 금액이 맞죠?", topics=["price_gap"])
         self.assertEqual(same["suspicion"], 1)
         signed, _ = self.send(tenant, 3, "지금 계약할게요.", intent="commit")
-        self.assertEqual(signed["ending"], "signed")
+        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES["haejin"]))
         with self.assertRaises(episode.EpisodeError):
             self.send(tenant, 4, "다음 대화")
         guide = self.start("guide", "seorin")
@@ -84,7 +84,7 @@ class ConsultationTests(unittest.TestCase):
         offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
         self.assertIsNone(offer["ending"])
         signed, _ = self.send(token, 2, "오늘 정식 계약을 체결할까요?", intent="offer")
-        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.GUIDE_SIGNATURES["daon"]))
+        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES["daon"]))
         replay, calls = self.send(token, 2, "오늘 정식 계약을 체결할까요?")
         self.assertEqual((signed, 0), (replay, calls))
         guest = self.start("guide", "yunseo")

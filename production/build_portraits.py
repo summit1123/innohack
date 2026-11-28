@@ -42,22 +42,14 @@ CAST = {
         "hand_box": (420,672,942,1270), "hand": (628,1058), "hand_move": (-10,-22), "spread": (140,157), "phase": 2.7, "side": 1,
     },
     "daon": {
-        "source": "exec-4144577c", "eyes": [
-            [(388,317,317),(397,316,324),(405,312,333),(416,309,341),(428,308,345),(441,308,344),(455,311,342),(469,315,338),(480,323,327),(485,325,325)],
-            [(544,321,321),(550,311,327),(558,304,333),(570,298,335),(583,294,336),(596,294,336),(608,295,330),(621,298,317),(632,300,302),(636,299,299)]],
-        "brows": [(434,270),(579,258)], "lips": [(493,404),(500,407),(510,409),(521,410),(532,407),(543,403),(551,398)],
-        "eye_box": (355,222,666,365), "mouth_box": (458,368,583,441), "neck_y": 508,
-        # Outside skin, lower lash edge, lower lid, and outer skin of each cel eye.
-        "cel_lids": [
-            [(373,304,305,305,306),(382,304,312,312,314),(395,295,320,324,330),
-             (406,289,314,336,344),(417,290,311,343,353),(431,292,310,347,356),
-             (443,295,310,347,355),(456,299,313,344,350),(469,305,318,339,344),
-             (479,315,323,333,337),(485,323,325,325,326)],
-            [(544,316,322,322,323),(552,305,314,331,334),(563,294,306,334,338),
-             (574,286,302,336,341),(586,281,298,337,342),(599,276,296,337,344),
-             (608,276,295,333,342),(619,272,297,324,330),(631,281,302,309,315),
-             (642,288,297,297,300),(653,286,288,288,289)]],
-        "hand_box": (72,475,287,851), "hand": (169,608), "hand_move": (11,-18), "spread": (64,105),
+        "source": "exec-d7a88a6e", "eyes": [
+            [(399,242,242),(410,238,243),(421,230,245),(429,226,245),(439,223,245),(449,223,244),(458,226,242),(466,232,238),(469,237,237)],
+            [(519,230,230),(523,223,229),(530,216,228),(540,211,226),(551,208,225),(561,209,223),(570,212,219),(577,215,215),(582,212,212)]],
+        "brows": [(434,198),(540,185)], "lips": [(467,318),(476,321),(487,321),(501,321),(516,318),(533,314),(544,308)],
+        "eye_box": (375,155,605,266), "mouth_box": (447,285,566,351),
+        "hand_box": (556,1085,832,1440), "hand": (710,1323), "hand_move": (-7,-10), "spread": (82,95),
+        "head_split": [(0,411),(417,411),(430,399),(445,397),(450,396),(451,351),(462,360),(477,370),(492,378),(507,382),(521,380),(536,370),(554,354),(572,333),(574,389),(585,395),(1024,395)],
+        "neck_pivot": (510,394), "hair_pivot": (499,243),
         "phase": 1.05, "side": -1,
     },
 }
@@ -104,27 +96,6 @@ def eyelids(image,actor,blink,mood):
         yy-=(questioning*(-10 if i==0 else 2)*inner + mood**2*(12*inner-5*outer))*edge
         xx-=side*5.5*mood*inner*edge
     source_y=yy.copy()
-    if "cel_lids" in actor:
-        # Move the upper ink contour as a band. Growing a cel eyelid by scaling
-        # its black lashes together with skin produces vertical black streaks.
-        for points in actor["cel_lids"]:
-            px,skin,lash,lid,cheek=np.array(points).T
-            skin,lash,lid,cheek=[np.interp(xx,px,curve) for curve in (skin,lash,lid,cheek)]
-            closure=blink+(1-blink)*mood*.17
-            gap=lid-lash
-            edge=lash+gap*closure*.90
-            low=lid-gap*closure*.10
-            ink_scale=1-.66*closure
-            cap=edge-(lash-skin)*ink_scale
-            anchor=skin-3
-            upper_skin=anchor+(yy-anchor)*(skin-anchor)/np.maximum(.1,cap-anchor)
-            upper_ink=lash+(yy-edge)/ink_scale
-            # An open, unoccluded iris keeps its original shape.
-            below=lid+(yy-low)*(cheek-lid)/np.maximum(.1,cheek-low)
-            remap=np.where(yy<cap,upper_skin,np.where(yy<=edge,upper_ink,np.where(yy>=low,below,yy)))
-            inside=(xx>=px[0])&(xx<=px[-1])&(yy>=anchor)&(yy<=cheek)
-            source_y=np.where(inside,remap,source_y)
-        return sample(image,xx,source_y)
     for points in actor["eyes"]:
         px,upper,lower=np.array(points).T
         top=np.interp(xx,px,upper)
@@ -187,6 +158,37 @@ def atlas(dest,name,box,rows,cols,frame):
     return dict(x=x,y=y,w=w,h=h,rows=rows,cols=cols)
 
 
+def build_parts(dest, image, actor):
+    # Trace the two sides of the neck and the underside of the chin on the source.
+    # The body extends behind the jaw so turning the head never opens a gap.
+    h,w=image.shape[:2]
+    x=np.arange(w)
+    y=np.arange(h)[:,None]
+    split=np.rint(np.interp(x,*np.asarray(actor["head_split"]).T)).astype(int)
+    head=image.copy()
+    head[:,:,3]=np.where(y<=split,head[:,:,3],0)
+    torso=image.copy()
+    torso[:,:,3]=np.where(y>split,torso[:,:,3],0)
+    for col in range(451,573):
+        start=split[col]-16
+        torso[start:split[col]+1,col]=image[split[col]+1,col]
+    # Register the loose ends of the bob under the crown with a narrow overlap
+    # in the opaque strands. They can lag the head without moving the face.
+    tips=(((x<399)|(x>619)) & (y>265)).astype(np.uint8)*255
+    tips=cv2.GaussianBlur(tips,(0,0),4)
+    hair=head.copy()
+    hair[:,:,3]=head[:,:,3].astype(float)*cv2.dilate(tips,np.ones((9,9),np.uint8))/255
+    head[:,:,3]=head[:,:,3].astype(float)*(255-tips)/255
+    parts={}
+    for name,layer in (("head",head),("hair",hair),("torso",torso)):
+        sprite=Image.fromarray(layer)
+        box=sprite.getchannel("A").getbbox()
+        sprite.crop(box).save(dest/(name+".webp"),lossless=True,method=5)
+        parts[name]=dict(x=box[0],y=box[1])
+    Image.fromarray(image).crop((258,0,718,460)).resize((256,256),Image.Resampling.LANCZOS).save(dest/"face.webp",quality=93)
+    return dict(parts=parts,neckPivot=actor["neck_pivot"],hairPivot=actor["hair_pivot"])
+
+
 def build(name,actor,originals):
     dest=CAST_DIR/name
     portrait=dest/"portrait.webp"
@@ -201,8 +203,8 @@ def build(name,actor,originals):
                 lambda m,o:lips(image,actor,o/(MOUTHS-1),m/(MOODS-1)))
     hand=atlas(dest,"grip",actor["hand_box"],3,3,lambda row,col:grip(image,actor,(3*row+col)/8))
     rig=dict(width=1024,height=1536,phase=actor["phase"],side=actor["side"],eyes=eyes,mouth=mouth,hand=hand)
-    if "neck_y" in actor:
-        rig["neckY"]=actor["neck_y"]
+    if "head_split" in actor:
+        rig.update(build_parts(dest,image,actor))
     (dest/"rig.json").write_text(json.dumps(rig,indent=2)+"\n")
 
 
