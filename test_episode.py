@@ -11,9 +11,12 @@ class ConsultationTests(unittest.TestCase):
         return episode.start(actor, mode)["session"]
 
     def send(self, token, turn, line, reaction="neutral", intent="continue", topics=(), note="",
-             trigger="", price="", document="", signals=()):
-        verdict = dict(reply="확인해 볼게요.", reason="상담 대사를 기록했다.", reaction=reaction,
+             trigger="", price="", document="", signals=(), action=None, reply="확인해 볼게요.", proof="", exit_quote=None):
+        default_action = {"offer":"accept", "resolved":"close", "leave":"close", "hold":"close"}.get(intent, "talk")
+        verdict = dict(reply=reply, reason="상담 대사를 기록했다.", reaction=reaction,
                        intent=intent, topics=list(topics), remember=note,
+                       guest_action=action or default_action, answer_quote=proof,
+                       exit_quote=(line if intent in ("leave","hold") else "") if exit_quote is None else exit_quote,
                        trigger_quote=trigger, price_quote=price, document_quote=document, signals=list(signals))
         payload = dict(session=token, turn=turn, answer=line)
         with patch.object(episode, "evaluate", return_value=verdict) as agent:
@@ -114,6 +117,43 @@ class ConsultationTests(unittest.TestCase):
         guest = self.start("guide", "yunseo")
         self.assertIsNone(self.send(guest, 1, "계약하실래요?", intent="offer")[0]["ending"])
         self.assertEqual(self.send(guest, 2, "오늘은 그만하죠.", intent="leave")[0]["ending"], "finished")
+
+    def test_signature_needs_guest_consent_and_an_answer_to_the_pending_question(self):
+        token = self.start("guide", "seorin")
+        question = "을구에 적힌 게 채권최고액이라는 뜻인가요?"
+        self.send(token, 1, "을구도 같이 볼까요?", action="ask", reply=question)
+        for i in range(2, 5):
+            record, _ = self.send(token, i, "다른 이야기를 할게요.")
+            self.assertEqual(record["open_question"], question)
+        offer = "지금 정식 계약서에 서명하시겠어요?"
+        record, _ = self.send(token, 5, offer, intent="offer", action="accept", proof="없는 답")
+        self.assertEqual((record["ending"], record["reply"]), (None, question))
+        answer = "네, 을구에 적힌 1억은 채권최고액이에요."
+        record, _ = self.send(token, 6, answer, action="talk", proof="1억은 채권최고액이에요.")
+        self.assertEqual((record["ending"], record["open_question"]), (None, ""))
+        wait, _ = self.send(token, 7, offer, intent="offer", action="talk")
+        self.assertIsNone(wait["ending"])
+        signed, _ = self.send(token, 8, offer, intent="offer", action="accept")
+        self.assertEqual(signed["ending"], "signed")
+
+    def test_pressure_is_not_a_farewell_and_a_terminal_reply_does_not_ask_for_input(self):
+        line = "그 질문은 받지 않을게요. 확인은 그만하세요."
+        question = "소유자분과 통화해 볼 수 있을까요?"
+        token = self.start("guide", "daon")
+        first, _ = self.send(token, 1, line, "pressure", "hold", trigger=line, action="close",
+                             reply=question, exit_quote="확인은 그만하세요.")
+        self.assertEqual((first["suspicion"], first["ending"], first["reply"]), (1, None, question))
+        again, calls = self.send(token, 1, line)
+        self.assertEqual((again, calls), (first, 0))
+        second, _ = self.send(token, 2, line, "pressure", trigger=line, reply=question, action="ask")
+        self.assertEqual((second["suspicion"], second["ending"]), (2, "stopped"))
+        self.assertFalse(second["reply"].endswith("?"))
+        token = self.start("guide", "daon")
+        invalid, _ = self.send(token, 1, line, "pressure", "hold", trigger=line, action="close",
+                               reply="여기까지 할게요.", exit_quote="확인은 그만하세요.")
+        self.assertIsNone(invalid["ending"])
+        end, _ = self.send(token, 2, "오늘은 계약을 보류할게요.", intent="hold", action="close")
+        self.assertEqual(end["ending"], "held")
 
     def test_character_cases_are_bound_to_actor_and_have_their_own_material(self):
         for actor, story in episode.GUIDE_STORIES.items():

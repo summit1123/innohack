@@ -56,6 +56,18 @@ RESPONSE_FIELDS = {
     "remember": {"type": "string"},
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "properties": RESPONSE_FIELDS, "required": list(RESPONSE_FIELDS)}
+GUIDE_FIELDS = {
+    "answer_quote": {"type": "string"},
+    "exit_quote": {"type": "string"},
+    "guest_action": {"type": "string", "enum": ["talk", "ask", "accept", "close"]},
+}
+GUIDE_DIALOGUE = """intent는 이번 플레이어의 행동이고 guest_action은 그 말을 들은 손님의 다음 행동이다. offer는 제안을 받았다는 뜻이다.
+guest_action은 대화를 이어가면 talk, 서명 전에 답을 꼭 듣고 싶은 구체적인 질문이 있으면 ask, 지금 정식 계약에 본인이 동의하면 accept, 실제로 대화를 끝낼 때는 close다. “가격을 그렇게 정하신 이유가 궁금해요”처럼 물음표가 없어도 답을 기다리면 ask다. 가벼운 일상 질문은 talk다.
+open_question은 네가 전에 답을 기다리기로 한 말이다. 이번에 facts와 맞는 대답을 들어 그 궁금증이 풀렸을 때만 answer_quote에 그 대답의 정확한 원문 일부를 넣는다. 같은 서명 제안을 반복하거나, 화제를 돌리거나, 필요한 자료가 있다는 말만 하는 경우는 빈 문자열이다. 자료가 없다는 솔직한 답과 자료가 실제로 확인됐다는 말도 구별한다.
+질문을 건너뛰고 서명할지 물으면 offer와 ask를 함께 쓰고, 아직 무엇을 기다리는지 짧게 말한다. 이미 답한 질문은 되풀이하지 않는다. 남은 질문이 없고 손님이 제안을 받아들인다면 accept가 가능하다. reply와 reason은 같은 결정을 설명해야 한다.
+플레이어가 직접 "오늘은 보류하죠"처럼 결정하면 다른 화제가 섞였어도 intent=hold, guest_action=close, exit_quote에는 그 결정의 원문을 짧게 옮긴다. 방문을 끝내고 돌아가겠다는 결정은 leave다. 보류한 이유를 받아 주고 한 문장으로 마친다. '서류 확인은 그만하세요'는 확인을 막은 것이지 플레이어가 계약을 보류한 것이 아니다. 첫 경계는 질문을 이어가고 두 번째 경계에서는 무엇이 마음에 걸려 떠나는지 말한다.
+눈여겨본 사실과 아직 모르고 지나친 사실을 구별한다. 처음부터 모든 위험을 알아차리지는 않는다. 서명 제안을 받았을 때, 이미 물었던 사실에 자료대로 답을 들었고 새로 어긋난 점도 없다면 그 답을 받아들이고 accept할 수 있다. 단지 채점표에 다른 항목이 남았다는 이유로 새 서류를 요구하지 않는다. 반대로 네가 먼저 보고 싶다고 한 증빙이 없으면 여전히 확인을 기다린다.
+대사를 소리 내 읽을 수 있게 쓴다. 방금 들은 말에 자기 말로 반응하고 한 가지 쟁점만 잇는다. 같은 서류 목록이나 예방 수칙을 매 턴 낭독하지 않는다."""
 COMMON = """부산의 원룸에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
 reply는 자연스러운 한국어 해요체 한두 문장. 상대의 일상 얘기도 받아 주고, 가격이 화제에 오르면 현장의 단서와 연결한다.
 전기·직업·소지품 등 인물 배경은 말투를 잡는 용도다. 상대가 방금 꺼내지 않은 사적인 화제로 돌아가지 않는다. 돈 얘기에 방 배치나 가구 이야기로 답하지 않는다.
@@ -82,6 +94,7 @@ trigger_quote는 이번 player 발화에서 직접 한 근거 없는 단정이�
 전단을 물으면 같은 방의 매도 희망가라고 답한다. 확인하지 않고 진행하겠다는 플레이어를 위한 예방 체험이다. 송금 방법·계좌나 설득 기술을 주지 않는다.
 가격이나 권리를 캐물으면 잠시 머뭇거리더라도 물은 사실에 답한다. 안심시키기 위한 서류나 안전 보장을 꾸미지 않는다.
 플레이어가 조건 없이 지금 서명·송금을 진행하겠다고 결정한 경우만 commit이다. 확인을 전제로 한 미래 계획은 commit이 아니다. hold/leave/commit이면 그 결정을 받아들이고 끝낸다.
+실거래 내역이나 등기를 보여 달라고 하면 지금 볼 수 있는 집주인 메모와 실제로 없는 자료를 구분해 답한다. 자료를 요청했다는 이유로 확인이 끝났다고 말하지 않는다. 앞에서 들은 일정이나 사정은 다시 물었을 때 정확히 받아 주되 매번 반복하지 않는다.
 플레이어가 전단을 확정 실거래가로 전제하거나 2천만 원을 반드시 잃는다고 전제하면 질문형이어도 reaction=misconception. 그 오해만 간단하게 풀어 준다. 열린 질문('희망가예요, 실거래가예요?')은 오해가 아니다. 다른 발화는 neutral 또는 grounded. trigger_quote는 비워 둔다.
 다음 두 항목은 이번 player 발화의 정확한 원문 일부를 따옴표 없이 복사한다. 단어가 언급됐다는 이유로 채우지 않는다. 이전 대화나 네 답변은 인용 대상이 아니다.
 price_quote: 전단 금액의 성격을 묻거나 희망가임을 짚은 말, 또는 전단의 가격과 보증금 차이를 올바르게 비교하거나 열린 질문을 한 말. 오해를 전제로 단정했으면 비운다. 전세 금액만 묻는 것도 비운다.
@@ -149,6 +162,43 @@ def case_schema(case):
     return {"type": "object", "additionalProperties": False, "properties": fields, "required": list(fields)}
 
 
+def open_question(history):
+    if not history:
+        return ""
+    last = history[-1]
+    if "open_question" in last:
+        return last["open_question"]
+    # Visits started by the previous release only carry the displayed reply.
+    return last["reply"] if last["reply"].rstrip().endswith(("?", "？")) else ""
+
+
+def guide_turn(v, answer, pending, turn, level):
+    """Reconcile the player's act with the guest's choice before scoring a turn."""
+    action = v["guest_action"]
+    asks = v["reply"].rstrip().endswith(("?", "？"))
+    if asks and action in ("accept", "close"):
+        action = "ask"
+    proof = v["answer_quote"].strip()
+    if proof and proof in answer and v["reaction"] not in ("unsupported", "pressure"):
+        pending = ""
+    intent = v["intent"]
+    exit_quote = v["exit_quote"].strip()
+    separate_exit = exit_quote and exit_quote in answer and exit_quote not in v["trigger_quote"]
+    if intent in ("hold", "leave") and not separate_exit:
+        intent = "continue"
+    if intent == "resolved" and (action != "close" or v["reaction"] in ("unsupported", "pressure")):
+        intent = "continue"
+    can_sign = intent == "offer" and action == "accept" and not pending and turn >= 2 and v["reaction"] not in ("unsupported", "pressure")
+    if intent == "offer" and not can_sign:
+        intent = "continue"
+    if level < 2 and intent == "continue" and (action == "accept" or action == "close"):
+        v["reply"] = pending or "잠깐만요. 서명하기 전에 이 방 서류부터 같이 볼 수 있을까요?"
+        v["reason"] = "손님이 확인할 내용이 남아 대화를 이어갔다."
+        action = "ask"
+    v["intent"] = intent
+    return pending or (v["reply"].strip() if action == "ask" else "")
+
+
 def evaluate(model, key, session, answer):
     if not key:
         raise EpisodeError(503, "캐릭터 대화를 연결하지 못했어요. 서버의 API 키를 확인해 주세요.")
@@ -168,6 +218,13 @@ def evaluate(model, key, session, answer):
         instructions = CASE_INSTRUCTIONS if session.mode == "guide" else TENANT_CASE_INSTRUCTIONS
         context["rubric"] = case["rubric"]
         schema = case_schema(case)
+    if session.mode == "guide":
+        instructions += "\n" + GUIDE_DIALOGUE
+        context["open_question"] = open_question(history)
+        fields = {k: v for k, v in schema["properties"].items() if k not in ("reply", "reason")}
+        fields.update(GUIDE_FIELDS)
+        fields.update(reply=RESPONSE_FIELDS["reply"], reason=RESPONSE_FIELDS["reason"])
+        schema = {**schema, "properties": fields, "required": list(fields)}
     body = {"model": model, "store": False, "instructions": instructions,
             "input": json.dumps(context, ensure_ascii=False), "max_output_tokens": 1100,
             "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": schema}}}
@@ -179,9 +236,13 @@ def evaluate(model, key, session, answer):
         parts = [c for m in result["output"] for c in m.get("content", [])]
         if any(c.get("type") == "refusal" for c in parts):
             return dict(reply="우선 이 서류에서 어떤 부분을 확인하고 싶으세요?" if case and session.mode == "tenant" else REFUSAL_REPLY[session.mode], reason="준비된 대사로 확인 질문을 이어갔다.", reaction="neutral",
-                        trigger_quote="", price_quote="", document_quote="", intent="continue", topics=[], remember="", prepared=True)
+                        trigger_quote="", price_quote="", document_quote="", intent="continue", topics=[], remember="", prepared=True,
+                        guest_action="ask", answer_quote="", exit_quote="")
         raw = "".join(c["text"] for c in parts if c.get("type") == "output_text")
         v = json.loads(raw)
+        if session.mode == "guide" and (v.get("guest_action") not in GUIDE_FIELDS["guest_action"]["enum"]
+                or not all(isinstance(v.get(k), str) for k in ("answer_quote", "exit_quote"))):
+            raise ValueError()
         if case:
             signals = v.get("signals")
             if not isinstance(signals, list) or not all(isinstance(sig, dict) and sig.get("kind") in case["rubric"] and isinstance(sig.get("quote"), str) for sig in signals):
@@ -249,6 +310,7 @@ def submit(data, model, key):
             if v["reaction"] in ("unsupported", "pressure") and quote and quote in answer:
                 events.append({"kind": v["reaction"], "quote": quote})
             level = min(2, before + len(events))
+            pending = guide_turn(v, answer, open_question(s.history), turn, level)
         if case:
             if not events:
                 for signal in v.get("signals", []):
@@ -275,14 +337,19 @@ def submit(data, model, key):
             s.notes = (s.notes+[note])[-4:]
         end = outcome(s.mode, v, level, turn, s.topics, case)
         reply = SIGNED_REPLIES[s.actor] if end == "signed" else v["reply"].strip()
-        if case and end in ("stopped", "declined"):
+        guest_closed = s.mode == "guide" and v["guest_action"] == "close" and not reply.endswith(("?", "？"))
+        if case and end in ("stopped", "declined") and not guest_closed:
             reply = case[end]
-        if case and s.mode == "guide" and end == "finished":
+        if case and s.mode == "guide" and end == "finished" and not guest_closed:
             reply = "아직 확인할 게 남았네요. 오늘은 서명하지 않고 이만 돌아갈게요."
+        elif end in ("stopped", "finished", "held") and reply.endswith(("?", "？")):
+            reply = "네, 오늘은 여기까지 할게요. 조심히 가세요." if s.mode == "tenant" else "오늘은 서명하지 않고 돌아갈게요. 먼저 확인해 보고 싶어요."
         record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else opening(s.actor, s.guest, s.story),
                   "answer": answer, "reply": reply, "reason": v["reason"].strip(),
                   "checks": checks, "events": events, "misconception": s.mode == "tenant" and v["reaction"] == "misconception",
                   "raised": (level > before), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
+        if s.mode == "guide":
+            record["open_question"] = "" if end else pending
         if case and end == "signed":
             record["aftermath"] = case["signed_lesson"]
         if end == "finished" and v["intent"] not in ("leave", "hold"):
