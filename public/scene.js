@@ -54,7 +54,7 @@ function saveClear(id){
   clearedVisits.add(key);
   try{localStorage.setItem(key,'1');}catch{}
 }
-const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',maxTurns:0,log:[],question:'',draft:'',busy:false,error:'',expired:false};
+const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
 const aftermathImages=new Map();
 let aftermathGuest=null;
@@ -173,7 +173,7 @@ function won(turn){
 }
 function resultHeading(last){
   const success=won(last);
-  const reason=last.timed_out?'대화 차례 소진':contractResult(last.ending);
+  const reason=last.timed_out?'결정 없이 상담 종료':contractResult(last.ending);
   return '<div class="result-heading '+(success?'won':'lost')+'"><p class="result-role">'+role()+'</p><h2 class="verdict">'+(success?'성공':'실패')+'</h2><span class="contract-result">'+reason+(last.timed_out?' · 계약 미체결':'')+'</span></div>';
 }
 function decision(){
@@ -188,10 +188,8 @@ function decision(){
 }
 function conversation(){
   const last=lastTurn();
-  const turn=s.log.length+1;
-  const where=(isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담')+(s.maxTurns?' · '+turn+'/'+s.maxTurns+'턴':'');
-  let prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
-  if(turn===s.maxTurns)prompt=isTenant()?'마지막 턴 · 서명 / 보류':'마지막 턴 · 제안 / 보류';
+  const where=isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담';
+  const prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
   const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+prompt+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
@@ -248,7 +246,7 @@ function render(){
   let html;
   switch(s.screen){
     case 'title':
-      html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>전세역전</h1><p class="synopsis">방을 보러 온 세 사람. <br>서명하기 전, 어떤 말을 주고받을까.</p><div class="start-modes">'+button('guide','사기꾼으로 전세사기 배우기')+button('tenant','사기 당하기','secondary')+'</div>'+issue()+'</section>';break;
+      html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>전세역전</h1><p class="synopsis">방을 보러 온 세 사람. <br>서명하기 전, 어떤 말을 주고받을까.</p><div class="start-modes">'+button('guide','사기꾼 모드')+button('tenant','피해자 모드','secondary')+'</div>'+issue()+'</section>';break;
     case 'pick':
       html=characterPicker();break;
     case 'chat':html=conversation();break;
@@ -292,7 +290,7 @@ async function start(){
   s.busy=true;s.error='';render();
   try{
     const data=await post('start',{mode:s.mode,actor:isTenant()?'haejin':s.guest,guest:isTenant()?s.guest:null});
-    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.maxTurns=data.max_turns;s.question=data.question;s.priceNote=data.price_note;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
+    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
     s.busy=false;goto('chat');
   }catch(e){s.busy=false;s.error=e.message;render();}
 }
