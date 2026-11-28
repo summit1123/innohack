@@ -10,9 +10,11 @@ class ConsultationTests(unittest.TestCase):
     def start(self, mode="tenant", actor="haejin"):
         return episode.start(actor, mode)["session"]
 
-    def send(self, token, turn, line, reaction="neutral", intent="continue", topics=(), note=""):
+    def send(self, token, turn, line, reaction="neutral", intent="continue", topics=(), note="",
+             trigger="", price="", document=""):
         verdict = dict(reply="확인해 볼게요.", reason="상담 대사를 기록했다.", reaction=reaction,
-                       intent=intent, topics=list(topics), remember=note)
+                       intent=intent, topics=list(topics), remember=note,
+                       trigger_quote=trigger, price_quote=price, document_quote=document)
         payload = dict(session=token, turn=turn, answer=line)
         with patch.object(episode, "evaluate", return_value=verdict) as agent:
             return episode.submit(payload, "", ""), agent.call_count
@@ -21,7 +23,7 @@ class ConsultationTests(unittest.TestCase):
         with self.assertRaises(episode.EpisodeError):
             self.start("guide", "haejin")
         tenant = self.start()
-        first, _ = self.send(tenant, 1, "1억은 호가죠?", topics=["price_gap"])
+        first, _ = self.send(tenant, 1, "1억은 호가죠?", topics=["price_gap"], price="1억은 호가죠?")
         again, calls = self.send(tenant, 1, "1억은 호가죠?")
         self.assertEqual((first, 0), (again, calls))
         same, _ = self.send(tenant, 2, "전단 금액이 맞죠?", topics=["price_gap"])
@@ -31,8 +33,25 @@ class ConsultationTests(unittest.TestCase):
         with self.assertRaises(episode.EpisodeError):
             self.send(tenant, 4, "다음 대화")
         guide = self.start("guide", "seorin")
-        self.assertEqual(self.send(guide, 1, "안전합니다.", reaction="unsupported")[0]["suspicion"], 1)
-        self.assertEqual(self.send(guide, 2, "지금 하세요.", reaction="pressure")[0]["ending"], "stopped")
+        self.assertEqual(self.send(guide, 1, "안전합니다.", reaction="unsupported", trigger="안전합니다.")[0]["suspicion"], 1)
+        self.assertEqual(self.send(guide, 2, "지금 하세요.", reaction="pressure", trigger="지금 하세요.")[0]["ending"], "stopped")
+
+    def test_meter_requires_player_evidence_and_deduplicates_checks(self):
+        token = self.start()
+        line = "그럼 2천은 반드시 손해죠?"
+        wrong, _ = self.send(token, 1, line, "misconception", topics=episode.TOPICS, price=line, document="등기를 보여주세요")
+        self.assertEqual((wrong["suspicion"], wrong["events"], wrong["misconception"]), (0, [], True))
+        line = "전단이 희망가예요?"
+        self.send(token, 2, line, price=line)
+        repeat, _ = self.send(token, 3, line, price=line)
+        self.assertEqual((repeat["checks"], repeat["raised"]), (["price"], False))
+        line = "등기를 보여주세요."
+        request, _ = self.send(token, 4, line, document=line)
+        self.assertEqual((request["suspicion"], request["ending"]), (2, None))
+        self.assertEqual(request["events"], [{"kind": "document", "quote": line}])
+        guide = self.start("guide", "yunseo")
+        unmatched, _ = self.send(guide, 1, "장담할 수 없어요.", "unsupported", trigger="전부 안전해요.")
+        self.assertEqual(unmatched["suspicion"], 0)
 
     def test_agent_memory_outlives_recent_window_but_is_scoped_to_visit(self):
         token = self.start()
@@ -40,7 +59,7 @@ class ConsultationTests(unittest.TestCase):
         for i in range(2, 6):
             self.send(token, i, "대화 "+str(i), note="없는 사실")
         verdict = dict(reply="5월 8일이라고 하셨어요.", reason="말한 날짜", intent="continue",
-                       reaction="neutral", topics=[], remember="")
+                       reaction="neutral", topics=[], remember="", trigger_quote="", price_quote="", document_quote="")
         def reply(request, **kwargs):
             context = json.loads(json.loads(request.data)["input"])
             self.assertEqual(len(context["recent"]), 3)
@@ -58,7 +77,25 @@ class ConsultationTests(unittest.TestCase):
         r, _ = self.send(session, 1, "매도 희망가예요.", "grounded", "resolved", ["price_gap"])
         self.assertIsNone(r["ending"])
         r, _ = self.send(session, 2, "등기와 실거래를 함께 봐요.", "grounded", "resolved", ["verification"])
-        self.assertEqual(r["ending"], "finished")
+        self.assertEqual(r["ending"], "held")
+
+    def test_formal_signature_is_distinct_from_a_first_payment_request(self):
+        token = self.start("guide", "daon")
+        offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
+        self.assertIsNone(offer["ending"])
+        signed, _ = self.send(token, 2, "오늘 정식 계약을 체결할까요?", intent="offer")
+        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.GUIDE_SIGNATURES["daon"]))
+        replay, calls = self.send(token, 2, "오늘 정식 계약을 체결할까요?")
+        self.assertEqual((signed, 0), (replay, calls))
+        guest = self.start("guide", "yunseo")
+        self.assertIsNone(self.send(guest, 1, "계약하실래요?", intent="offer")[0]["ending"])
+        self.assertEqual(self.send(guest, 2, "오늘은 그만하죠.", intent="leave")[0]["ending"], "finished")
+
+    def test_provider_refusal_offers_a_prepared_line_without_scoring(self):
+        payload = {"output": [{"content": [{"type": "refusal", "refusal": "declined"}]}]}
+        with patch("episode.urllib.request.urlopen", return_value=io.BytesIO(json.dumps(payload).encode())):
+            turn = episode.submit(dict(session=self.start("guide", "yunseo"), turn=1, answer="가계약금은요?"), "model", "test")
+        self.assertEqual((turn["prepared"], turn["suspicion"], turn["ending"]), (True, 0, None))
 
 
 if __name__ == "__main__":

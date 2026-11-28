@@ -41,6 +41,25 @@ CAST = {
         "brows": [(442,196),(554,185)], "lips": [(473,324),(486,325),(501,324),(516,324),(532,321),(543,319),(551,316)],
         "hand_box": (420,672,942,1270), "hand": (628,1058), "hand_move": (-10,-22), "spread": (140,157), "phase": 2.7, "side": 1,
     },
+    "daon": {
+        "source": "exec-4144577c", "eyes": [
+            [(388,317,317),(397,316,324),(405,312,333),(416,309,341),(428,308,345),(441,308,344),(455,311,342),(469,315,338),(480,323,327),(485,325,325)],
+            [(544,321,321),(550,311,327),(558,304,333),(570,298,335),(583,294,336),(596,294,336),(608,295,330),(621,298,317),(632,300,302),(636,299,299)]],
+        "brows": [(434,270),(579,258)], "lips": [(493,404),(500,407),(510,409),(521,410),(532,407),(543,403),(551,398)],
+        "eye_box": (355,222,666,365), "mouth_box": (458,368,583,441), "neck_y": 508,
+        # Outside skin, lower lash edge, lower lid, and outer skin of each cel eye.
+        "cel_lids": [
+            [(373,304,305,305,306),(382,304,312,312,314),(395,295,320,324,330),
+             (406,289,314,336,344),(417,290,311,343,353),(431,292,310,347,356),
+             (443,295,310,347,355),(456,299,313,344,350),(469,305,318,339,344),
+             (479,315,323,333,337),(485,323,325,325,326)],
+            [(544,316,322,322,323),(552,305,314,331,334),(563,294,306,334,338),
+             (574,286,302,336,341),(586,281,298,337,342),(599,276,296,337,344),
+             (608,276,295,333,342),(619,272,297,324,330),(631,281,302,309,315),
+             (642,288,297,297,300),(653,286,288,288,289)]],
+        "hand_box": (72,475,287,851), "hand": (169,608), "hand_move": (11,-18), "spread": (64,105),
+        "phase": 1.05, "side": -1,
+    },
 }
 EYE_BOX = (376,150,626,285)
 MOUTH_BOX = (431,282,598,376)
@@ -71,19 +90,41 @@ def sample(image,x,y):
 
 
 def eyelids(image,actor,blink,mood):
-    x,y=grid(EYE_BOX)
+    box=actor.get("eye_box", EYE_BOX)
+    x,y=grid(box)
     # Evaluate the brow warp on the entire connected patch, including forehead and skin.
     xx,yy=x.copy(),y.copy()
     for i,(cx,cy) in enumerate(actor["brows"]):
         side=1 if i==0 else -1
         inner=bell(x,y,cx+side*14,cy,22,15)
         outer=bell(x,y,cx-side*17,cy,17,14)
-        edge=edge_weight(x,y,EYE_BOX)
+        edge=edge_weight(x,y,box)
         # One raised brow when questioning; both inner ends draw down at high suspicion.
         questioning=np.sin(mood*np.pi)
         yy-=(questioning*(-10 if i==0 else 2)*inner + mood**2*(12*inner-5*outer))*edge
         xx-=side*5.5*mood*inner*edge
     source_y=yy.copy()
+    if "cel_lids" in actor:
+        # Move the upper ink contour as a band. Growing a cel eyelid by scaling
+        # its black lashes together with skin produces vertical black streaks.
+        for points in actor["cel_lids"]:
+            px,skin,lash,lid,cheek=np.array(points).T
+            skin,lash,lid,cheek=[np.interp(xx,px,curve) for curve in (skin,lash,lid,cheek)]
+            closure=blink+(1-blink)*mood*.17
+            gap=lid-lash
+            edge=lash+gap*closure*.90
+            low=lid-gap*closure*.10
+            ink_scale=1-.66*closure
+            cap=edge-(lash-skin)*ink_scale
+            anchor=skin-3
+            upper_skin=anchor+(yy-anchor)*(skin-anchor)/np.maximum(.1,cap-anchor)
+            upper_ink=lash+(yy-edge)/ink_scale
+            # An open, unoccluded iris keeps its original shape.
+            below=lid+(yy-low)*(cheek-lid)/np.maximum(.1,cheek-low)
+            remap=np.where(yy<cap,upper_skin,np.where(yy<=edge,upper_ink,np.where(yy>=low,below,yy)))
+            inside=(xx>=px[0])&(xx<=px[-1])&(yy>=anchor)&(yy<=cheek)
+            source_y=np.where(inside,remap,source_y)
+        return sample(image,xx,source_y)
     for points in actor["eyes"]:
         px,upper,lower=np.array(points).T
         top=np.interp(xx,px,upper)
@@ -104,12 +145,13 @@ def eyelids(image,actor,blink,mood):
 
 
 def lips(image,actor,opening,mood):
-    x,y=grid(MOUTH_BOX)
+    box=actor.get("mouth_box", MOUTH_BOX)
+    x,y=grid(box)
     px,py=np.array(actor["lips"]).T
     # Lower the corners together with the surrounding skin to relax the smile.
     corners=bell(x,y,px[0],py[0],13,13)+bell(x,y,px[-1],py[-1],13,13)
     asymmetry=3*np.sin(mood*np.pi)*bell(x,y,px[-1],py[-1],13,12)
-    yy=y-(12*mood*corners+asymmetry)*edge_weight(x,y,MOUTH_BOX)
+    yy=y-(12*mood*corners+asymmetry)*edge_weight(x,y,box)
     seam=np.interp(x,px,py)
     u=np.clip((x-px[0])/(px[-1]-px[0]),0,1)
     gap=np.maximum(0,np.sin(np.pi*u))**1.6*(1-mood*.25)*opening*3.5
@@ -153,18 +195,22 @@ def build(name,actor,originals):
         Image.open(source).convert('RGBA').save(portrait,quality=95,method=6,exact=True)
     image=np.array(Image.open(portrait).convert("RGBA"))
     assert image.shape==(1536,1024,4)
-    eyes=atlas(dest,"lids",EYE_BOX,MOODS,BLINKS,
+    eyes=atlas(dest,"lids",actor.get("eye_box",EYE_BOX),MOODS,BLINKS,
                lambda m,b:eyelids(image,actor,b/(BLINKS-1),m/(MOODS-1)))
-    mouth=atlas(dest,"speech",MOUTH_BOX,MOODS,MOUTHS,
+    mouth=atlas(dest,"speech",actor.get("mouth_box",MOUTH_BOX),MOODS,MOUTHS,
                 lambda m,o:lips(image,actor,o/(MOUTHS-1),m/(MOODS-1)))
     hand=atlas(dest,"grip",actor["hand_box"],3,3,lambda row,col:grip(image,actor,(3*row+col)/8))
     rig=dict(width=1024,height=1536,phase=actor["phase"],side=actor["side"],eyes=eyes,mouth=mouth,hand=hand)
+    if "neck_y" in actor:
+        rig["neckY"]=actor["neck_y"]
     (dest/"rig.json").write_text(json.dumps(rig,indent=2)+"\n")
 
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--originals",type=Path)
+    parser.add_argument("--actor",choices=CAST)
     args=parser.parse_args()
     for name,actor in CAST.items():
-        build(name,actor,args.originals)
+        if args.actor is None or args.actor==name:
+            build(name,actor,args.originals)

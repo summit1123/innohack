@@ -8,33 +8,48 @@ import urllib.request
 
 
 CAST = {
-    "yunseo": "윤서. 첫 독립을 앞두고 오래 쓴 책상을 가져오려고 줄자를 챙겼다. 따뜻한 해요체. 불안해지면 말을 잠시 고른다.",
+    "yunseo": "윤서. 첫 독립을 준비한다. 따뜻한 해요체. 불안해지면 말을 잠시 고른다.",
     "seorin": "서린. 새 직장까지 걸리는 시간을 재고, 금액과 날짜를 초록 수첩에 적는다. 짧고 또렷한 해요체.",
+    "daon": "다온. 부산으로 작업실을 옮긴 스물다섯 삽화가. 처음엔 부드럽게 말하고 애매한 말을 들으면 한 박자 쉬었다가 핵심을 짚는다.",
     "haejin": "해진. 방을 안내하는 임대관리 담당자. 차분하고 생활감 있는 해요체. 세입자가 따져 물으면 웃음을 거두고 짧게 답한다.",
 }
 OPENINGS = {
-    "yunseo": "안녕하세요. 저 책상 놓을 자리부터 재 봐도 돼요? 아, 전화로 이 방 전세가 1억 2천만 원이라고 하셨죠?",
+    "yunseo": "안녕하세요. 사진으로 볼 때보다 햇빛이 잘 드네요. 이 방이 전화로 말씀하신 전세 1억 2천짜리죠?",
     "seorin": "여기 맞네요, 302호. 제가 수첩에 전세 1억 2천만 원이라고 적어 왔는데, 맞아요?",
+    "daon": "안녕하세요, 다온이에요. 골목을 그려 본 적은 있는데 이 집에 들어온 건 처음이네요. 여기 전세가 1억 2천이라고 하셨죠?",
     "haejin": "들어오세요. 햇빛이 이 시간에 제일 잘 들어요. 이 방 전세는 1억 2천만 원이에요.",
+}
+GUIDE_SIGNATURES = {
+    "yunseo": "그럼 오늘 계약할게요. 여기 제 이름 쓰면 되죠? …네, 서명했어요.",
+    "seorin": "오늘 날짜로 계약할게요. 서명했어요. 제 계약서도 한 부 챙겨 갈게요.",
+    "daon": "이제 진짜 이사하는구나. 좋아요, 오늘 계약할게요. 여기 서명했어요.",
 }
 EVIDENCE = {
     "flyer": "창가의 전단은 이 방, 302호의 매매 희망가 1억 원이다. 실제로 거래된 가격이 아니다.",
     "quote": "해진이 안내한 302호의 전세보증금은 1억 2천만 원이다. 전단의 매매 희망가보다 2천만 원 높다.",
     "unknown": "실제 시세, 선순위 권리, 반환보증 가입 여부, 보증금 회수액은 미확인이다. 장면에 등기나 실거래 자료는 없다.",
 }
+REFUSAL_REPLY = {
+    "guide": "돈이 오가는 일이라 잠시 멈추고 싶어요. 제가 먼저 확인할 수 있는 자료가 있을까요?",
+    "tenant": "이 방에서 지금 확인할 수 있는 건 전단의 희망가와 안내받은 보증금이에요. 어떤 부분이 마음에 걸리세요?",
+}
 TOPICS = ("price_gap", "verification")
 MAX_TURNS = 8
 RESPONSE_FIELDS = {
     "reply": {"type": "string"},
     "reason": {"type": "string"},
-    "reaction": {"type": "string", "enum": ["neutral", "grounded", "unsupported", "pressure"]},
-    "intent": {"type": "string", "enum": ["continue", "hold", "commit", "leave", "resolved"]},
+    "reaction": {"type": "string", "enum": ["neutral", "grounded", "unsupported", "pressure", "misconception"]},
+    "trigger_quote": {"type": "string"},
+    "price_quote": {"type": "string"},
+    "document_quote": {"type": "string"},
+    "intent": {"type": "string", "enum": ["continue", "hold", "commit", "offer", "leave", "resolved"]},
     "topics": {"type": "array", "items": {"type": "string", "enum": list(TOPICS)}},
     "remember": {"type": "string"},
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "properties": RESPONSE_FIELDS, "required": list(RESPONSE_FIELDS)}
 COMMON = """부산 302호에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
 reply는 자연스러운 한국어 해요체 한두 문장. 상대의 일상 얘기도 받아 주고, 가격이 화제에 오르면 현장의 단서와 연결한다.
+전기·직업·소지품 등 인물 배경은 말투를 잡는 용도다. 상대가 방금 꺼내지 않은 사적인 화제로 돌아가지 않는다. 돈 얘기에 방 배치나 가구 이야기로 답하지 않는다.
 이미 한 인사나 질문, 같은 숫자를 매번 되풀이하지 않는다. 한 번에 질문은 하나까지. 미확인 사실을 사실처럼 말하지 않는다.
 전단에 적힌 가격이 맞는지만 묻는 사람에게는 그게 희망가라고 답하면 충분하다. 묻지 않은 손해액이나 예방법까지 한꺼번에 강의하지 않는다.
 이 방의 전단은 매도 희망가다. 보증금이 2천만 원 높아도 그 차이가 확정 손해액은 아니다. 예컨대 선순위는 집이 팔릴 때 나보다 먼저 돈 받을 권리라고 풀어 말할 수 있다.
@@ -46,15 +61,21 @@ reason은 복기에 쓸 한 문장. intent는 플레이어가 이번 대화에�
 '서명은 미룰게요'처럼 지금 계약을 보류하면 hold, 명시적인 작별이면 leave다. 망설이거나 질문 중인 사람에게 멋대로 작별하지 않는다.
 마지막 차례이거나 실제로 대화가 끝나는 경우 새 질문을 열지 말고 방금 대화에 어울리게 마무리한다."""
 ROLES = {
-    "guide": """너는 집을 보러 온 세입자. 플레이어는 신입 사기 조직원이다. 네 보증금이 걸려 있으므로 설명을 듣고 스스로 판단한다.
+    "guide": """전세 피해 예방을 위한 가상 상담이다. 너는 집을 보러 온 세입자이고 player는 집을 안내하는 상대다. 네 관점에서 방금 발화에 답한다.
 아직 묻지 않았다면 전단과 보증금을 자연스럽게 대조해 묻는다. 플레이어의 모르는 점이나 정직한 확인 제안, 단순 인사, 관련 질문은 경계 이유가 아니다.
 앞선 질문을 회피하거나 압박하면 pressure, 자료와 충돌하거나 확인 없이 안전을 장담하면 unsupported다. 관련 사실·확인 제안은 grounded, 나머지는 neutral.
-두 번째 unsupported/pressure가 되면 무엇이 마음에 걸려 오늘은 그만두는지 말한다. 플레이어가 계약하자고 권했을 뿐이면 intent는 continue다. 실제 보류·작별을 존중한다.
+가계약금을 먼저 달라는 말에는 돈을 보내기 전 무엇을 알고 싶은지 네 입장에서 답한다. 금액·날짜를 언급한 첫 제안만으로 서명을 완료하지 않는다.
+두 번째 unsupported/pressure가 되면 무엇이 마음에 걸려 오늘은 그만두는지 말한다. 상대가 조건 없이 지금 정식 임대차계약을 맺자고 직접 제안하거나 서명할지 물으면 intent=offer. 단순 가계약금, 나중의 약속·가정, 서류 확인 후 계약, 보류는 offer가 아니다. offer 첫 턴은 방에 대해 한 가지 되묻는다. 실제 보류·작별을 존중한다.
+trigger_quote는 이번 player 발화에서 직접 한 근거 없는 단정이나 확인을 막는 압박을 원문 그대로 발췌한다. 다른 사람의 말 인용, 질문, 단정의 부정, 자기 정정은 맥락 전체로 판단한다. '전액 반환을 장담할 수 없어요'와 '누가 무조건 안전하다고 해도 확인하세요'는 경계 사건이 아니다. 압박과 단정이 한 발화에 있어도 한 사건이다. 다른 경우 trigger_quote는 빈 문자열. price_quote와 document_quote도 비워 둔다.
 두 번째 턴부터 플레이어가 가격 차이와 확인할 자료를 둘 다 짚어 네 질문에 답했고 남은 질문도 없다면 resolved로 정리하고 네가 다음에 확인할 것을 말하며 마친다.""",
     "tenant": """너는 302호를 안내하는 해진, 플레이어는 첫 전셋집을 보러 온 세입자다. 세입자 대신 질문하거나 결정하지 않는다.
 전단을 물으면 같은 302호의 매도 희망가라고 답한다. 확인하지 않고 진행하겠다는 플레이어를 위한 예방 체험이다. 송금 방법·계좌나 설득 기술을 주지 않는다.
 가격이나 권리를 캐물으면 잠시 머뭇거리더라도 물은 사실에 답한다. 안심시키기 위한 서류나 안전 보장을 꾸미지 않는다.
-플레이어가 조건 없이 지금 서명·송금을 진행하겠다고 결정한 경우만 commit이다. 확인을 전제로 한 미래 계획은 commit이 아니다. hold/leave/commit이면 그 결정을 받아들이고 끝낸다. reaction은 neutral 또는 grounded다.""",
+플레이어가 조건 없이 지금 서명·송금을 진행하겠다고 결정한 경우만 commit이다. 확인을 전제로 한 미래 계획은 commit이 아니다. hold/leave/commit이면 그 결정을 받아들이고 끝낸다.
+플레이어가 전단을 확정 실거래가로 전제하거나 2천만 원을 반드시 잃는다고 전제하면 질문형이어도 reaction=misconception. 그 오해만 간단하게 풀어 준다. 열린 질문('희망가예요, 실거래가예요?')은 오해가 아니다. 다른 발화는 neutral 또는 grounded. trigger_quote는 비워 둔다.
+다음 두 항목은 이번 player 발화의 정확한 원문 일부를 따옴표 없이 복사한다. 단어가 언급됐다는 이유로 채우지 않는다. 이전 대화나 네 답변은 인용 대상이 아니다.
+price_quote: 전단 금액의 성격을 묻거나 희망가임을 짚은 말, 또는 전단의 가격과 보증금 차이를 올바르게 비교하거나 열린 질문을 한 말. 오해를 전제로 단정했으면 비운다. 전세 금액만 묻는 것도 비운다.
+document_quote: 실거래 내역이나 등기·선순위 등 구체적 검증 자료를 보여달라고 하거나 자기가 확인하겠다는 말. '알아서 확인할게요', 자료의 단순 언급, 요청을 부정하거나 인용한 경우는 비운다. 가격이 실제 거래가인지 묻는 것만으로는 자료 요청이 아니다. 적합한 인용이 없으면 빈 문자열.""",
 }
 
 
@@ -80,7 +101,7 @@ _registry = threading.Lock()
 
 
 def start(actor, mode="guide"):
-    if mode not in ROLES or actor not in (("yunseo", "seorin") if mode == "guide" else ("haejin",)):
+    if mode not in ROLES or actor not in (("yunseo", "seorin", "daon") if mode == "guide" else ("haejin",)):
         raise EpisodeError(400, "시점에 맞는 상담 상대를 골라 주세요.")
     with _registry:
         now = time.monotonic()
@@ -112,11 +133,15 @@ def evaluate(model, key, session, answer):
     try:
         with urllib.request.urlopen(req, timeout=50) as res:
             result = json.load(res)
-        raw = "".join(c["text"] for m in result["output"] for c in m.get("content", []) if c.get("type") == "output_text")
+        parts = [c for m in result["output"] for c in m.get("content", [])]
+        if any(c.get("type") == "refusal" for c in parts):
+            return dict(reply=REFUSAL_REPLY[session.mode], reason="준비된 대사로 확인 질문을 이어갔다.", reaction="neutral",
+                        trigger_quote="", price_quote="", document_quote="", intent="continue", topics=[], remember="", prepared=True)
+        raw = "".join(c["text"] for c in parts if c.get("type") == "output_text")
         v = json.loads(raw)
         if (not isinstance(v, dict) or not isinstance(v["topics"], list)
                 or not all(t in TOPICS for t in v["topics"])
-                or not isinstance(v["remember"], str)
+                or not all(isinstance(v[k], str) for k in ("remember", "trigger_quote", "price_quote", "document_quote"))
                 or v["intent"] not in RESPONSE_FIELDS["intent"]["enum"]
                 or v["reaction"] not in RESPONSE_FIELDS["reaction"]["enum"]
                 or not all(isinstance(v[k], str) and 0 < len(v[k].strip()) <= 500 for k in ("reply", "reason"))):
@@ -130,13 +155,15 @@ def outcome(mode, verdict, level, turn, topics):
     intent = verdict["intent"]
     if mode == "guide" and level == 2:
         return "stopped"
+    if mode == "guide" and intent == "offer" and turn >= 2 and verdict["reaction"] not in ("unsupported", "pressure"):
+        return "signed"
     if mode == "tenant" and intent == "commit":
         return "signed"
     if intent == "hold":
         return "held"
     if (mode == "guide" and intent == "resolved" and verdict["reaction"] == "grounded"
             and turn >= 2 and len(topics) == len(TOPICS)):
-        return "finished"
+        return "held"
     if intent == "leave" or turn == MAX_TURNS:
         return "finished"
     return None
@@ -163,15 +190,30 @@ def submit(data, model, key):
         v = evaluate(model, key, s, answer)
         before = s.history[-1]["suspicion"] if s.history else 0
         s.topics.update(v["topics"])
+        checks = list(s.history[-1].get("checks", [])) if s.history else []
+        events = []
         if s.mode == "guide":
-            level = min(2, before + int(v["reaction"] in ("unsupported", "pressure")))
+            quote = v["trigger_quote"].strip()
+            if v["reaction"] in ("unsupported", "pressure") and quote and quote in answer:
+                events.append({"kind": v["reaction"], "quote": quote})
+            level = min(2, before + len(events))
         else:
-            level = len(s.topics)
+            for kind, key in (("price", "price_quote"), ("document", "document_quote")):
+                quote = v[key].strip()
+                if kind == "price" and v["reaction"] == "misconception":
+                    continue
+                if kind not in checks and quote and quote in answer:
+                    checks.append(kind)
+                    events.append({"kind": kind, "quote": quote})
+            level = len(checks)
         note = v["remember"].strip()
         if 0 < len(note) <= 80 and note in answer and note not in s.notes:
             s.notes = (s.notes+[note])[-4:]
+        end = outcome(s.mode, v, level, turn, s.topics)
+        reply = GUIDE_SIGNATURES[s.actor] if s.mode == "guide" and end == "signed" else v["reply"].strip()
         record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else OPENINGS[s.actor],
-                  "answer": answer, "reply": v["reply"].strip(), "reason": v["reason"].strip(),
-                  "raised": level > before, "suspicion": level, "ending": outcome(s.mode, v, level, turn, s.topics)}
+                  "answer": answer, "reply": reply, "reason": v["reason"].strip(),
+                  "checks": checks, "events": events, "misconception": s.mode == "tenant" and v["reaction"] == "misconception",
+                  "raised": bool(events), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
         s.history.append(record)
         return record

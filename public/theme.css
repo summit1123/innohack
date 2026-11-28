@@ -96,6 +96,12 @@ dialog::backdrop{background:#11241e84}.paper-top{justify-content:space-between;c
 .meter-track{display:block;position:relative;height:6px;background:#091b18a3;border:1px solid #ccddba4a;border-radius:5px}
 .meter-track i{display:block;position:relative;height:100%;border-radius:5px;background:linear-gradient(90deg,#8eaa93,var(--tone));box-shadow:0 0 5px color-mix(in srgb,var(--tone) 50%,transparent)}
 .trust-meter.level-2 i{background:linear-gradient(90deg,#d3a074,var(--tone))}
+.trust-meter.checks{--tone:#bce0d2}
+.contract-result{font:600 15px var(--sans);color:var(--gold)}
+.choices{flex-wrap:wrap}
+.trust-meter.checks i{background:linear-gradient(90deg,#7da597,var(--tone))}
+.meter-note{margin:4px 0 0;text-align:right;color:#d8ddd0;font-size:12px;line-height:1.3}
+.end .judgment{color:#e4cda6;font-size:14px}
 .trust-meter.rise i{animation:meter-rise .68s cubic-bezier(.16,.77,.25,1) both}
 .trust-meter.rise i::after{content:'';position:absolute;right:0;top:50%;width:8px;height:8px;border-radius:50%;background:#fff6df;box-shadow:0 0 9px 2px var(--tone);animation:meter-glint .85s ease-out both}
 @keyframes meter-rise{from{width:var(--from)}}
