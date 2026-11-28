@@ -11,7 +11,8 @@ const Rig = (() => {
   }
 
   function assetUrl(name,file){
-    return 'art/cast/'+name+'/'+file+(name==='daon'?'?v=original-parts-1':'');
+    const revision = name==='daon' ? (file==='cleared.webp'?'phone-clear-1':'cherry-curls-1') : '';
+    return 'art/cast/'+name+'/'+file+(revision?'?v='+revision:'');
   }
 
   async function load(name) {

@@ -148,3 +148,37 @@ dialog::backdrop{background:#11241e84}.paper-top{justify-content:space-between;c
  #hud{width:min(51vw,calc(100% - 124px))}
  .choices{gap:5px}.choice{padding-right:8px;gap:5px}.choice img{width:32px;height:32px}
 }
+
+.boss-hud{--heart:#ff9b93;display:flex;align-items:center;gap:12px;padding:8px 15px 8px 8px;border:1px solid #bcb998a8;border-radius:9px;background:linear-gradient(105deg,#132924fa,#283f36f5);box-shadow:0 3px 14px #10231d55}
+.boss-face{width:62px;height:62px;flex:none;object-fit:cover;background:#c4b89b;border:1px solid #e4d7b2;border-radius:5px}
+.boss-info{flex:1;min-width:0}
+.boss-title,.boss-lives{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.boss-title strong{color:var(--ivory);font:700 clamp(19px,1.8vw,26px)/1.2 var(--game)}
+.boss-title span{font:600 13px var(--sans);color:#bfe2d1}
+.boss-lives{margin-top:4px}.boss-lives>span{font:600 13px var(--sans);color:#e6dec8}
+.boss-lives b{display:flex;gap:4px}.heart{display:inline-block;font:700 clamp(22px,2vw,29px)/1 var(--game);color:var(--heart)}
+.heart.empty{color:#bcb5a5}.boss-hud.level-1 .boss-title span{color:#ffd084}.boss-hud.level-2 .boss-title span{color:#ffb09b}
+.boss-hud.hit{animation:heart-hit .5s ease-out}.boss-hud.hit .heart.empty:first-of-type,.boss-hud.hit.level-1 .heart:last-child{animation:heart-drop .48s ease-out}
+@keyframes heart-hit{20%{border-color:#ffb5a0;box-shadow:0 0 0 3px #ffb5a066}45%{transform:translateX(2px)}70%{transform:translateX(-1px)}}
+@keyframes heart-drop{35%{transform:scale(1.3);color:#ffb9a6}}
+
+@media(max-width:620px){
+ .boss-hud{gap:6px;padding:6px}.boss-face{width:37px;height:44px}.boss-title strong{font-size:17px}.boss-title span,.boss-lives>span{font-size:12px}
+ .heart{font-size:21px}.boss-lives{margin-top:2px}.boss-lives b{gap:1px}
+ .decision .actions{flex-wrap:wrap;gap:6px}
+}
+@media(max-width:350px){.boss-face{width:27px;height:37px}.boss-title,.boss-lives{gap:3px}.boss-title strong{font-size:15px}.boss-title span,.boss-lives>span{font-size:11px}}
+@media(max-height:540px) and (min-aspect-ratio:1/1){
+ .boss-hud{padding:4px 9px 4px 4px;gap:7px}.boss-face{height:41px;width:41px}.boss-title strong{font-size:17px}.heart{font-size:19px}.boss-lives{margin-top:1px}
+}
+.guide-select .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));max-width:410px}
+.guide-select .choice{display:grid;grid-template-rows:auto 1fr;position:relative;gap:0;padding:0;overflow:hidden;text-align:left;align-items:start}
+.guide-select .choice img{width:100%;height:clamp(66px,11vh,108px);object-position:center 36%;border-radius:0}
+.guide-select .choice>span{padding:7px 9px 9px}.guide-select .choice strong,.guide-select .choice small{display:block}.guide-select .choice strong{font:700 18px var(--game)}.guide-select .choice small{font-size:13px;margin-top:4px;color:#e8e3ca}
+.guide-select .choice[aria-pressed=true]{outline:2px solid #f3c78a;outline-offset:1px}.guide-select .choice[aria-pressed=true]::after{content:none}
+.cleared-stamp{position:absolute;top:4px;right:4px;background:#254837;color:#e9ffe6;border:1px solid #bed7aa;border-radius:3px;font:700 11px var(--game);padding:2px 4px}
+#flyer.case-paper{height:auto;min-height:48px;width:auto;max-width:25vw;background:#e1d3ae;border:1px solid #bdab83;border-top:7px solid #597960;color:#2b4736;font:700 clamp(14px,1.4vw,19px) var(--game);padding:10px;box-shadow:3px 4px 0 #ede2c7}
+#paper-rows{margin:0;border-block:1px solid #a99a77}#paper-rows div{display:grid;grid-template-columns:38% 1fr;border-bottom:1px solid #d9cbb0;padding:9px 0;gap:12px}#paper-rows div:last-child{border:0}#paper-rows dt,#paper-rows dd{margin:0;line-height:1.5;font-size:15px}
+.end .case-source{color:#f3d9a2;font-size:14px}
+@media(max-width:420px){.guide-select .choice img{height:64px}.guide-select .choice>span{padding:5px 6px}.guide-select .choice small{font-size:12px}}
+@media(max-height:540px) and (min-aspect-ratio:1/1){.guide-select .choice img{height:42px}.guide-select .choice>span{padding:3px 6px}.guide-select .choice strong{font-size:14px}.guide-select .choice small{font-size:11px;margin-top:1px}}

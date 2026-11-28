@@ -1,10 +1,12 @@
-"""One 302호 consultation, told from either side of the conversation."""
+"""Rental consultation sessions and evidence-backed conversational scoring."""
 from dataclasses import dataclass, field
 import json
 import secrets
 import threading
 import time
 import urllib.request
+
+from guide_cases import CASE_INSTRUCTIONS, GUIDE_CASES, GUIDE_STORIES
 
 
 CAST = {
@@ -98,6 +100,7 @@ class Session:
     actor: str
     mode: str
     guest: str | None = None
+    story: str = "underwater"
     touched: float = field(default_factory=time.monotonic)
     history: list = field(default_factory=list)
     topics: set = field(default_factory=set)
@@ -109,17 +112,22 @@ _sessions = {}
 _registry = threading.Lock()
 
 
-def opening(actor, guest=None):
+def opening(actor, guest=None, story="underwater"):
+    if story in GUIDE_CASES:
+        return GUIDE_CASES[story]["opening"]
     return TENANT_OPENINGS[guest] if actor == "haejin" and guest else OPENINGS[actor]
 
 
-def start(actor, mode="guide", guest=None, story="underwater"):
-    if story != "underwater":
-        raise EpisodeError(400, "아직 열리지 않은 스토리예요.")
+def start(actor, mode="guide", guest=None, story=None):
     if guest is not None and (mode != "tenant" or guest not in tuple(TENANT_OPENINGS)):
         raise EpisodeError(400, "플레이할 세입자를 다시 골라 주세요.")
     if mode not in ROLES or actor not in (("yunseo", "seorin", "daon") if mode == "guide" else ("haejin",)):
         raise EpisodeError(400, "시점에 맞는 상담 상대를 골라 주세요.")
+    expected = GUIDE_STORIES[actor] if mode == "guide" else "underwater"
+    if story not in (None, expected, "underwater"):
+        raise EpisodeError(400, "선택한 인물의 이야기를 다시 열어 주세요.")
+    story = expected
+    case = GUIDE_CASES.get(story)
     with _registry:
         now = time.monotonic()
         for token in [k for k, s in _sessions.items() if now - s.touched > 7200]:
@@ -127,25 +135,42 @@ def start(actor, mode="guide", guest=None, story="underwater"):
         if len(_sessions) >= 1000:
             raise EpisodeError(503, "진행 중인 방문이 많아요. 잠시 뒤 다시 시작해 주세요.")
         token = secrets.token_urlsafe(24)
-        _sessions[token] = Session(actor, mode, guest)
-    return {"session": token, "mode": mode, "actor": actor, "guest": guest, "question": opening(actor, guest), "price_note": EVIDENCE["price_basis"]}
+        _sessions[token] = Session(actor, mode, guest, story)
+    return {"session": token, "mode": mode, "actor": actor, "guest": guest, "story": story,
+            "question": opening(actor, guest, story), "price_note": "" if case else EVIDENCE["price_basis"],
+            "case_file": {k: case[k] for k in ("paper","labels","lesson","source")} if case else None}
+
+
+def case_schema(case):
+    fields = {k: v for k, v in RESPONSE_FIELDS.items() if k not in ("topics", "price_quote", "document_quote")}
+    fields["signals"] = {"type": "array", "items": {"type": "object", "additionalProperties": False,
+                        "properties": {"kind": {"type": "string", "enum": list(case["rubric"])},
+                                       "quote": {"type": "string"}}, "required": ["kind", "quote"]}}
+    return {"type": "object", "additionalProperties": False, "properties": fields, "required": list(fields)}
 
 
 def evaluate(model, key, session, answer):
     if not key:
         raise EpisodeError(503, "캐릭터 대화를 연결하지 못했어요. 서버의 API 키를 확인해 주세요.")
     history = session.history
+    case = GUIDE_CASES.get(session.story)
     context = {
-        "character": CAST[session.actor], "facts": EVIDENCE, "opening": opening(session.actor, session.guest),
+        "character": (case or {}).get("character", CAST[session.actor]), "facts": case["facts"] if case else EVIDENCE, "opening": opening(session.actor, session.guest, session.story),
         "player_character": CAST.get(session.guest) if session.guest else None,
         "known_topics": sorted(session.topics), "player_notes": session.notes,
         "recent": [{"player": t["answer"], "character": t["reply"]} for t in history[-3:]],
         "prior_suspicion": history[-1]["suspicion"] if history else 0,
         "turn": len(history)+1, "last_turn": len(history)+1 == MAX_TURNS, "player": answer,
     }
-    body = {"model": model, "store": False, "instructions": COMMON + "\n" + ROLES[session.mode],
+    instructions = COMMON + "\n" + ROLES[session.mode]
+    schema = SCHEMA
+    if case:
+        instructions = CASE_INSTRUCTIONS
+        context["rubric"] = case["rubric"]
+        schema = case_schema(case)
+    body = {"model": model, "store": False, "instructions": instructions,
             "input": json.dumps(context, ensure_ascii=False), "max_output_tokens": 1100,
-            "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": SCHEMA}}}
+            "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": schema}}}
     req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer "+key, "Content-Type": "application/json"})
     try:
@@ -157,6 +182,11 @@ def evaluate(model, key, session, answer):
                         trigger_quote="", price_quote="", document_quote="", intent="continue", topics=[], remember="", prepared=True)
         raw = "".join(c["text"] for c in parts if c.get("type") == "output_text")
         v = json.loads(raw)
+        if case:
+            signals = v.get("signals")
+            if not isinstance(signals, list) or not all(isinstance(sig, dict) and sig.get("kind") in case["rubric"] and isinstance(sig.get("quote"), str) for sig in signals):
+                raise ValueError()
+            v.update(topics=[], price_quote="", document_quote="")
         if (not isinstance(v, dict) or not isinstance(v["topics"], list)
                 or not all(t in TOPICS for t in v["topics"])
                 or not all(isinstance(v[k], str) for k in ("remember", "trigger_quote", "price_quote", "document_quote"))
@@ -169,10 +199,14 @@ def evaluate(model, key, session, answer):
         raise EpisodeError(502, "답장이 도착하지 않았어요. 쓴 내용 그대로 다시 보내 주세요.") from exc
 
 
-def outcome(mode, verdict, level, turn, topics):
+def outcome(mode, verdict, level, turn, topics, case=None):
     intent = verdict["intent"]
     if mode == "guide" and level == 2:
         return "stopped"
+    if case:
+        if all(set(required) <= topics for required in case["points"].values()):
+            return "reviewed"
+        return "finished" if intent in ("leave", "hold") or turn == MAX_TURNS else None
     if mode == "guide" and intent == "offer" and turn >= 2 and verdict["reaction"] not in ("unsupported", "pressure"):
         return "signed"
     if mode == "tenant" and intent == "commit":
@@ -207,7 +241,9 @@ def submit(data, model, key):
             raise EpisodeError(409, "현재 대화 차례를 확인해 주세요.")
         v = evaluate(model, key, s, answer)
         before = s.history[-1]["suspicion"] if s.history else 0
-        s.topics.update(v["topics"])
+        case = GUIDE_CASES.get(s.story)
+        if not case:
+            s.topics.update(v["topics"])
         checks = list(s.history[-1].get("checks", [])) if s.history else []
         events = []
         if s.mode == "guide":
@@ -215,6 +251,13 @@ def submit(data, model, key):
             if v["reaction"] in ("unsupported", "pressure") and quote and quote in answer:
                 events.append({"kind": v["reaction"], "quote": quote})
             level = min(2, before + len(events))
+            if case and not events:
+                for signal in v.get("signals", []):
+                    kind, proof = signal["kind"], signal["quote"].strip()
+                    if kind in case["rubric"] and kind not in s.topics and proof and proof in answer:
+                        s.topics.add(kind)
+                        events.append({"kind": kind, "quote": proof})
+                checks = [k for k, required in case["points"].items() if set(required) <= s.topics]
         else:
             for kind, key in (("price", "price_quote"), ("document", "document_quote")):
                 quote = v[key].strip()
@@ -227,13 +270,17 @@ def submit(data, model, key):
         note = v["remember"].strip()
         if 0 < len(note) <= 80 and note in answer and note not in s.notes:
             s.notes = (s.notes+[note])[-4:]
-        end = outcome(s.mode, v, level, turn, s.topics)
+        end = outcome(s.mode, v, level, turn, s.topics, case)
         reply = SIGNED_REPLIES[s.actor] if end == "signed" else v["reply"].strip()
-        record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else opening(s.actor, s.guest),
+        if case and end in ("stopped", "reviewed"):
+            reply = case["stopped" if end == "stopped" else "resolved"]
+        if case and end == "finished":
+            reply = "아직 확인할 게 남았네요. 오늘은 서명하지 않고 이만 돌아갈게요."
+        record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else opening(s.actor, s.guest, s.story),
                   "answer": answer, "reply": reply, "reason": v["reason"].strip(),
                   "checks": checks, "events": events, "misconception": s.mode == "tenant" and v["reaction"] == "misconception",
-                  "raised": bool(events), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
-        if end == "finished" and v["intent"] != "leave":
+                  "raised": (level > before), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
+        if end == "finished" and v["intent"] not in ("leave", "hold"):
             record["timed_out"] = True
         s.history.append(record)
         return record

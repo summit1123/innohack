@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#26352f">
 <meta name="application-name" content="계약 전, 읽음">
-<title>계약 전, 읽음 — 첫 번째 상담</title>
+<title>계약 전, 읽음 — 부산 전세 상담</title>
 <link rel="icon" href="data:,">
 <link rel="preload" href="art/street.webp" as="image">
 <link rel="stylesheet" href="theme.css">
@@ -18,20 +18,21 @@
   <header class="bar">
     <div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h5q3 0 4 3 1-3 4-3h5v14h-5q-3 0-4 2-1-2-4-2H3z M12 7v13"/></svg><span>계약 전, 읽음</span></div>
     <div id="hud" hidden></div>
-    <nav aria-label="게임 설정">
+    <nav aria-label="게임 메뉴">
       <button id="home" hidden class="icon" aria-label="시점 선택으로" title="시점 선택으로"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8M5 10v10h14V10"/></svg></button>
       <button id="music" class="icon" aria-label="배경음악 켜기" aria-pressed="false" title="배경음악"><svg viewBox="0 0 24 24"><path d="M9 17V6l10-2v11M9 9l10-2"/><ellipse cx="6.5" cy="17.8" rx="2.5" ry="1.8"/><ellipse cx="16.5" cy="15.8" rx="2.5" ry="1.8"/><path class="off" d="M3 3l18 18"/></svg></button>
       <button id="full" class="icon" aria-label="전체화면 켜기" aria-pressed="false" title="전체화면 (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
     </nav>
   </header>
-  <button hidden id="flyer" aria-label="창가 매매 전단 살펴보기"><img src="art/sale-flyer.webp?v=studio" alt=""></button>
+  <button hidden id="flyer" aria-label="창가 매매 전단 살펴보기"><img src="art/sale-flyer.webp?v=studio" alt=""><span id="paper-tab" hidden></span></button>
   <section id="panel" aria-label="게임 장면"></section>
   <div id="toast" role="status"></div>
   <dialog id="paper" aria-labelledby="paper-title">
-    <div class="paper-top"><span>창가에서 찾은 단서</span><button class="paper-close" id="close-paper" aria-label="전단 닫기">×</button></div>
+    <div class="paper-top"><span id="paper-spot">창가에서 찾은 단서</span><button class="paper-close" id="close-paper" aria-label="자료 닫기">×</button></div>
     <h2 id="paper-title">매매 전단</h2><img class="paper-image" src="art/sale-flyer.webp?v=studio" alt="매매 희망가 1억 원이라고 적힌 전단">
-    <div class="price-note"><h3>전단 뒷면 · 집주인 메모</h3><p id="price-note"></p></div>
-    <small>게임 속 가상 매물과 거래 사례</small>
+    <dl id="paper-rows" hidden></dl>
+    <div class="price-note"><h3 id="note-title">전단 뒷면 · 집주인 메모</h3><p id="price-note"></p></div>
+    <small>게임 속 가상 매물 자료</small>
   </dialog>
   <audio id="bgm" src="art/window-seat.mp3" loop preload="none"></audio>
 </main>

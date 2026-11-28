@@ -42,14 +42,17 @@ CAST = {
         "hand_box": (420,672,942,1270), "hand": (628,1058), "hand_move": (-10,-22), "spread": (140,157), "phase": 2.7, "side": 1,
     },
     "daon": {
-        "source": "exec-d7a88a6e", "eyes": [
-            [(399,242,242),(410,238,243),(421,230,245),(429,226,245),(439,223,245),(449,223,244),(458,226,242),(466,232,238),(469,237,237)],
-            [(519,230,230),(523,223,229),(530,216,228),(540,211,226),(551,208,225),(561,209,223),(570,212,219),(577,215,215),(582,212,212)]],
-        "brows": [(434,198),(540,185)], "lips": [(467,318),(476,321),(487,321),(501,321),(516,318),(533,314),(544,308)],
-        "eye_box": (375,155,605,266), "mouth_box": (447,285,566,351),
-        "hand_box": (556,1085,832,1440), "hand": (710,1323), "hand_move": (-7,-10), "spread": (82,95),
-        "head_split": [(0,411),(417,411),(430,399),(445,397),(450,396),(451,351),(462,360),(477,370),(492,378),(507,382),(521,380),(536,370),(554,354),(572,333),(574,389),(585,395),(1024,395)],
-        "neck_pivot": (510,394), "hair_pivot": (499,243),
+        "source": "exec-60509ce0", "eyes": [
+            [(385,335,335),(395,331,335),(405,321,337),(414,310,341),(425,301,345),(435,296,343),(446,294,340),(457,296,336),(467,298,333),(474,305,331),(477,314,324),(480,319,319)],
+            [(551,292,292),(556,286,300),(563,280,308),(569,277,315),(578,274,317),(590,272,318),(602,274,319),(613,278,318),(623,284,314),(632,289,308),(641,293,299),(650,294,294)]],
+        "brows": [(430,242),(573,220)], "lips": [(504,396),(513,399),(523,400),(534,400),(546,398),(555,394),(565,388)],
+        "eye_box": (365,185,674,359), "mouth_box": (480,365,589,429),
+        "hand_box": (529,959,856,1242), "hand": (677,1119), "hand_move": (-8,-14), "spread": (76,83),
+        "head_split": [(0,493),(395,493),(445,482),(478,480),(487,476),(488,449),(503,453),(527,461),(541,464),(548,463),(557,459),(575,446),(591,434),(599,428),(596,471),(596,482),(621,483),(683,492),(1024,492)],
+        "blink_source": "daon-blink.webp",
+        "closed_lashes": [[335,331,331,330,327,324,322,319,318,319,320,321],
+                          [318,316,313,311,309,307,307,309,310,310,307,302]], "neck_columns": (488,597), "hair_tips": (394,657,326), "face_crop": (233,0,775,542),
+        "neck_pivot": (542,490), "hair_pivot": (521,294),
         "phase": 1.05, "side": -1,
     },
 }
@@ -81,6 +84,37 @@ def sample(image,x,y):
     return cv2.remap(image,x.astype(np.float32),y.astype(np.float32),cv2.INTER_LINEAR)
 
 
+def illustrated_eyelids(image,actor,xx,yy,closure):
+    # Keep the irises still as the hand-registered lid painting moves over
+    # them. Sampling the skin above these large eyes would stretch the fringe.
+    out=sample(image,xx,yy).astype(float)
+    if not closure:
+        return out.astype(np.uint8)
+    x0,y0,_,_=actor["eye_box"]
+    closed=actor["closed_patch"]
+    painted=sample(closed,xx-x0,yy-y0)
+    for points,closed_lash in zip(actor["eyes"],actor["closed_lashes"]):
+        px,upper,lower=np.array(points).T
+        top=np.interp(xx,px,upper)
+        bottom=np.interp(xx,px,lower)
+        shut=np.interp(xx,px,closed_lash)
+        lid=top+(shut-top)*closure
+        rim=bottom+(shut-bottom)*closure
+        area=(smooth((xx-px[0]+10)/8)*smooth((px[-1]+12-xx)/8)*
+              smooth((yy-top+21)/9)*smooth((bottom+14-yy)/7))
+        upper_y=yy+(shut-lid)*smooth((yy-top+20)/np.maximum(1,lid-top+20))
+        upper_paint=sample(closed,xx-x0,upper_y-y0)
+        lower_y=yy+(bottom-rim)*smooth((bottom+13-yy)/np.maximum(1,bottom-rim+13))
+        lower_paint=sample(image,xx,lower_y)
+        for paint,coverage in ((lower_paint,smooth((yy-rim+1)/3)),
+                               (upper_paint,smooth((lid+3-yy)/3))):
+            mix=(area*coverage*smooth(closure/.18))[:,:,None]
+            out=out*(1-mix)+paint*mix
+        mix=(area*smooth((closure-.65)/.35))[:,:,None]
+        out=out*(1-mix)+painted*mix
+    return np.rint(out).astype(np.uint8)
+
+
 def eyelids(image,actor,blink,mood):
     box=actor.get("eye_box", EYE_BOX)
     x,y=grid(box)
@@ -95,6 +129,8 @@ def eyelids(image,actor,blink,mood):
         questioning=np.sin(mood*np.pi)
         yy-=(questioning*(-10 if i==0 else 2)*inner + mood**2*(12*inner-5*outer))*edge
         xx-=side*5.5*mood*inner*edge
+    if "closed_patch" in actor:
+        return illustrated_eyelids(image,actor,xx,yy,blink+(1-blink)*mood*.22)
     source_y=yy.copy()
     for points in actor["eyes"]:
         px,upper,lower=np.array(points).T
@@ -169,12 +205,13 @@ def build_parts(dest, image, actor):
     head[:,:,3]=np.where(y<=split,head[:,:,3],0)
     torso=image.copy()
     torso[:,:,3]=np.where(y>split,torso[:,:,3],0)
-    for col in range(451,573):
+    for col in range(*actor["neck_columns"]):
         start=split[col]-16
-        torso[start:split[col]+1,col]=image[split[col]+1,col]
+        torso[start:split[col]+1,col]=image[split[col]+6,col]
     # Register the loose ends of the bob under the crown with a narrow overlap
     # in the opaque strands. They can lag the head without moving the face.
-    tips=(((x<399)|(x>619)) & (y>265)).astype(np.uint8)*255
+    left,right,top=actor["hair_tips"]
+    tips=(((x<left)|(x>right)) & (y>top)).astype(np.uint8)*255
     tips=cv2.GaussianBlur(tips,(0,0),4)
     hair=head.copy()
     hair[:,:,3]=head[:,:,3].astype(float)*cv2.dilate(tips,np.ones((9,9),np.uint8))/255
@@ -185,7 +222,7 @@ def build_parts(dest, image, actor):
         box=sprite.getchannel("A").getbbox()
         sprite.crop(box).save(dest/(name+".webp"),lossless=True,method=5)
         parts[name]=dict(x=box[0],y=box[1])
-    Image.fromarray(image).crop((258,0,718,460)).resize((256,256),Image.Resampling.LANCZOS).save(dest/"face.webp",quality=93)
+    Image.fromarray(image).crop(actor["face_crop"]).resize((256,256),Image.Resampling.LANCZOS).save(dest/"face.webp",quality=93)
     return dict(parts=parts,neckPivot=actor["neck_pivot"],hairPivot=actor["hair_pivot"])
 
 
@@ -197,6 +234,9 @@ def build(name,actor,originals):
         Image.open(source).convert('RGBA').save(portrait,quality=95,method=6,exact=True)
     image=np.array(Image.open(portrait).convert("RGBA"))
     assert image.shape==(1536,1024,4)
+    if "blink_source" in actor:
+        patch=Path(__file__).with_name(actor["blink_source"])
+        actor={**actor,"closed_patch":np.array(Image.open(patch).convert("RGBA"))}
     eyes=atlas(dest,"lids",actor.get("eye_box",EYE_BOX),MOODS,BLINKS,
                lambda m,b:eyelids(image,actor,b/(BLINKS-1),m/(MOODS-1)))
     mouth=atlas(dest,"speech",actor.get("mouth_box",MOUTH_BOX),MOODS,MOUTHS,

@@ -33,7 +33,7 @@ class GameHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT / "public"), **kwargs)
 
     def end_headers(self):
-        self.send_header("X-Jeonse-Game", "room-chat-1")
+        self.send_header("X-Jeonse-Game", "room-cast-2")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()
@@ -69,7 +69,7 @@ class GameHandler(SimpleHTTPRequestHandler):
             if self.path.startswith("/api/episode/"):
                 try:
                     if self.path.endswith("/start"):
-                        return self.answer(200, episode.start(data.get("actor"),data.get("mode","guide"),data.get("guest"),data.get("story","underwater")))
+                        return self.answer(200, episode.start(data.get("actor"),data.get("mode","guide"),data.get("guest"),data.get("story")))
                     return self.answer(200, episode.submit(data, MODEL, api_key()))
                 except episode.EpisodeError as exc:
                     return self.answer(exc.status, {"error":str(exc)})

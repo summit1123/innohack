@@ -11,10 +11,10 @@ class ConsultationTests(unittest.TestCase):
         return episode.start(actor, mode)["session"]
 
     def send(self, token, turn, line, reaction="neutral", intent="continue", topics=(), note="",
-             trigger="", price="", document=""):
+             trigger="", price="", document="", signals=()):
         verdict = dict(reply="확인해 볼게요.", reason="상담 대사를 기록했다.", reaction=reaction,
                        intent=intent, topics=list(topics), remember=note,
-                       trigger_quote=trigger, price_quote=price, document_quote=document)
+                       trigger_quote=trigger, price_quote=price, document_quote=document, signals=list(signals))
         payload = dict(session=token, turn=turn, answer=line)
         with patch.object(episode, "evaluate", return_value=verdict) as agent:
             return episode.submit(payload, "", ""), agent.call_count
@@ -101,16 +101,47 @@ class ConsultationTests(unittest.TestCase):
             self.assertEqual(end.get("timed_out", False), intent == "continue")
 
     def test_formal_signature_is_distinct_from_a_first_payment_request(self):
-        token = self.start("guide", "daon")
+        token = self.start("guide", "yunseo")
         offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
         self.assertIsNone(offer["ending"])
         signed, _ = self.send(token, 2, "오늘 정식 계약을 체결할까요?", intent="offer")
-        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES["daon"]))
+        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES["yunseo"]))
         replay, calls = self.send(token, 2, "오늘 정식 계약을 체결할까요?")
         self.assertEqual((signed, 0), (replay, calls))
         guest = self.start("guide", "yunseo")
         self.assertIsNone(self.send(guest, 1, "계약하실래요?", intent="offer")[0]["ending"])
         self.assertEqual(self.send(guest, 2, "오늘은 그만하죠.", intent="leave")[0]["ending"], "finished")
+
+    def test_character_cases_are_bound_to_actor_and_have_their_own_material(self):
+        for actor, story in episode.GUIDE_STORIES.items():
+            visit = episode.start(actor, "guide")
+            self.assertEqual(visit["story"], story)
+            if actor != "yunseo":
+                self.assertEqual(visit["case_file"]["paper"], episode.GUIDE_CASES[story]["paper"])
+                self.assertEqual(visit["price_note"], "")
+                self.assertEqual(episode.start(actor,"guide",story="underwater")["story"], story)
+        with self.assertRaises(episode.EpisodeError):
+            episode.start("seorin", "guide", story="proxy")
+
+    def test_new_cases_accumulate_only_cited_confirmations_and_cannot_sign(self):
+        for actor in ("seorin","daon"):
+            case = episode.GUIDE_CASES[episode.GUIDE_STORIES[actor]]
+            token = self.start("guide",actor)
+            keys = list(case["points"])
+            def evidence(group, quote):
+                return [dict(kind=k,quote=quote) for k in case["points"][group]]
+            first, _ = self.send(token,1,"정식 계약할까요?",intent="offer",signals=evidence(keys[0],"없던 말"))
+            self.assertEqual((first["checks"],first["ending"]),([],None))
+            second, _ = self.send(token,2,"앞의 항목부터 확인해요.",signals=evidence(keys[0],"앞의 항목"))
+            self.assertEqual(second["checks"],[keys[0]])
+            again, calls = self.send(token,2,"앞의 항목부터 확인해요.")
+            self.assertEqual((again,calls),(second,0))
+            third, _ = self.send(token,3,"나머지도 확인해요.",signals=evidence(keys[1],"나머지도 확인"))
+            self.assertEqual((third["ending"],third["reply"],third["suspicion"]),("reviewed",case["resolved"],0))
+            fresh = self.start("guide",actor)
+            for n in (1,2):
+                stop, _ = self.send(fresh,n,"자료는 안 봐도 돼요.","pressure",trigger="안 봐도 돼요",signals=evidence(keys[0],"자료는"))
+            self.assertEqual((stop["ending"],stop["checks"]),("stopped",[]))
 
     def test_provider_refusal_offers_a_prepared_line_without_scoring(self):
         payload = {"output": [{"content": [{"type": "refusal", "refusal": "declined"}]}]}
