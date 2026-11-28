@@ -118,6 +118,8 @@ const Rig = (() => {
     const grip=mood+pull*.15+offer*.42+nod*.08;
     const sprite=compose(rig,mood,blink,syllable,grip);
     const scale=pose.height/rig.height;
+    // Pitch toward the viewer about the neck; the composited eyes and lips follow the head.
+    const headScale=1-(pose.listenDepth||0)*.06;
     const distance=1-.045*mood-.016*pull;
     const angle=rig.side*(Math.sin(mood*Math.PI)*.026+mood*.027+pull*.014)+nod*.004;
     ctx.save();
@@ -134,6 +136,7 @@ const Rig = (() => {
       ctx.save();
       ctx.translate(nx,ny+nod*2);
       ctx.rotate(headAngle);
+      ctx.scale(1,headScale);
       ctx.translate(-nx,-ny);
       ctx.save();
       ctx.translate(hx,hy);
@@ -143,17 +146,22 @@ const Rig = (() => {
       ctx.restore();
       ctx.drawImage(face,0,0);
       ctx.restore();
-    }else if(tilt){
-      // Ease the head turn into the shoulders; the lower torso stays planted.
+    }else if(tilt || headScale!==1){
       const neck=rig.neckY||420, blend=100;
-      for(let bottom=neck-blend; bottom<neck; bottom+=10){
-        const top=bottom===neck-blend?0:bottom;
-        const end=bottom+10;
-        ctx.save();
-        ctx.beginPath();ctx.rect(-rig.width,top,rig.width*3,end-top);ctx.clip();
-        ctx.translate(rig.width/2,neck);ctx.rotate(tilt*ease((neck-bottom)/blend));ctx.translate(-rig.width/2,-neck);
-        ctx.drawImage(sprite,0,0);ctx.restore();
-      }
+      ctx.save();
+      ctx.translate(0,neck*(1-headScale));ctx.scale(1,headScale);
+      if(tilt){
+        // Ease the head turn into the shoulders; the lower torso stays planted.
+        for(let bottom=neck-blend; bottom<neck; bottom+=10){
+          const top=bottom===neck-blend?0:bottom;
+          const end=bottom+10;
+          ctx.save();
+          ctx.beginPath();ctx.rect(-rig.width,top,rig.width*3,end-top);ctx.clip();
+          ctx.translate(rig.width/2,neck);ctx.rotate(tilt*ease((neck-bottom)/blend));ctx.translate(-rig.width/2,-neck);
+          ctx.drawImage(sprite,0,0);ctx.restore();
+        }
+      }else ctx.drawImage(sprite,0,0,rig.width,neck,0,0,rig.width,neck);
+      ctx.restore();
       ctx.drawImage(sprite,0,neck,rig.width,rig.height-neck,0,neck,rig.width,rig.height-neck);
     }else ctx.drawImage(sprite,0,0);
     if(emphasis>.02){

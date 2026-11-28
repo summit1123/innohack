@@ -33,7 +33,7 @@ class GameHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT / "public"), **kwargs)
 
     def end_headers(self):
-        self.send_header("X-Jeonse-Game", "room-cast-2")
+        self.send_header("X-Jeonse-Game", "room-signed-3")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()

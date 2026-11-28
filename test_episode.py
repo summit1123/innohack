@@ -80,9 +80,11 @@ class ConsultationTests(unittest.TestCase):
         self.assertEqual(r["ending"], "held")
 
     def test_story_and_selected_tenant_carry_through_to_the_record(self):
-        for guest, greeting in episode.TENANT_OPENINGS.items():
+        for guest, story in episode.GUIDE_STORIES.items():
+            case = episode.GUIDE_CASES.get(story)
+            greeting = case["tenant_opening"] if case else episode.TENANT_OPENINGS[guest]
             visit = episode.start("haejin", "tenant", guest)
-            self.assertEqual((visit["question"], visit["price_note"]), (greeting, episode.EVIDENCE["price_basis"]))
+            self.assertEqual((visit["question"], visit["price_note"]), (greeting, "" if case else episode.EVIDENCE["price_basis"]))
             self.assertEqual(episode._sessions[visit["session"]].guest, guest)
             record, _ = self.send(visit["session"], 1, "오늘은 보류할게요.", intent="hold")
             self.assertEqual(record["question"], greeting)
@@ -101,13 +103,14 @@ class ConsultationTests(unittest.TestCase):
             self.assertEqual(end.get("timed_out", False), intent == "continue")
 
     def test_formal_signature_is_distinct_from_a_first_payment_request(self):
-        token = self.start("guide", "yunseo")
-        offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
-        self.assertIsNone(offer["ending"])
-        signed, _ = self.send(token, 2, "오늘 정식 계약을 체결할까요?", intent="offer")
-        self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES["yunseo"]))
-        replay, calls = self.send(token, 2, "오늘 정식 계약을 체결할까요?")
-        self.assertEqual((signed, 0), (replay, calls))
+        for actor in episode.GUIDE_STORIES:
+            token = self.start("guide", actor)
+            offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
+            self.assertIsNone(offer["ending"])
+            signed, _ = self.send(token, 2, "오늘 정식 계약을 체결할까요?", intent="offer")
+            self.assertEqual((signed["ending"], signed["reply"]), ("signed", episode.SIGNED_REPLIES[actor]))
+            replay, calls = self.send(token, 2, "오늘 정식 계약을 체결할까요?")
+            self.assertEqual((signed, 0), (replay, calls))
         guest = self.start("guide", "yunseo")
         self.assertIsNone(self.send(guest, 1, "계약하실래요?", intent="offer")[0]["ending"])
         self.assertEqual(self.send(guest, 2, "오늘은 그만하죠.", intent="leave")[0]["ending"], "finished")
@@ -123,7 +126,7 @@ class ConsultationTests(unittest.TestCase):
         with self.assertRaises(episode.EpisodeError):
             episode.start("seorin", "guide", story="proxy")
 
-    def test_new_cases_accumulate_only_cited_confirmations_and_cannot_sign(self):
+    def test_recognized_risk_ends_new_cases_without_a_contract(self):
         for actor in ("seorin","daon"):
             case = episode.GUIDE_CASES[episode.GUIDE_STORIES[actor]]
             token = self.start("guide",actor)
@@ -137,11 +140,26 @@ class ConsultationTests(unittest.TestCase):
             again, calls = self.send(token,2,"앞의 항목부터 확인해요.")
             self.assertEqual((again,calls),(second,0))
             third, _ = self.send(token,3,"나머지도 확인해요.",signals=evidence(keys[1],"나머지도 확인"))
-            self.assertEqual((third["ending"],third["reply"],third["suspicion"]),("reviewed",case["resolved"],0))
+            self.assertEqual((third["ending"],third["reply"],third["suspicion"]),("declined",case["declined"],0))
             fresh = self.start("guide",actor)
             for n in (1,2):
                 stop, _ = self.send(fresh,n,"자료는 안 봐도 돼요.","pressure",trigger="안 봐도 돼요",signals=evidence(keys[0],"자료는"))
             self.assertEqual((stop["ending"],stop["checks"]),("stopped",[]))
+
+    def test_tenant_checks_do_not_decide_whether_to_sign(self):
+        for guest in ("seorin", "daon"):
+            case = episode.GUIDE_CASES[episode.GUIDE_STORIES[guest]]
+            for intent, ending in (("commit", "signed"), ("leave", "finished"), ("hold", "held")):
+                token = episode.start("haejin", "tenant", guest)["session"]
+                groups = case["points"]
+                signals = [dict(kind=ids[0], quote="이 자료") for ids in groups.values()]
+                check, _ = self.send(token, 1, "이 자료 확인할게요.", signals=signals)
+                self.assertEqual((check["checks"], check["suspicion"], check["ending"]), (list(groups), 2, None))
+                last, _ = self.send(token, 2, "결정했어요.", intent=intent)
+                self.assertEqual(last["ending"], ending)
+                if ending == "signed":
+                    self.assertEqual(last["aftermath"], case["signed_lesson"])
+                self.assertNotIn("timed_out", last)
 
     def test_provider_refusal_offers_a_prepared_line_without_scoring(self):
         payload = {"output": [{"content": [{"type": "refusal", "refusal": "declined"}]}]}

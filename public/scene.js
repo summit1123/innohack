@@ -8,33 +8,45 @@ const cast = {
   haejin:{name:'해진'}
 };
 const stories={
-  yunseo:{title:'깡통전세', quote:'“제 첫 집이에요. 창가에 붙은 전단도 이 방 거예요?”', goal:'상담을 이어가 윤서의 계약 결정을 확인하세요.'},
-  seorin:{title:'선순위 근저당', quote:'“수첩엔 적어 왔어요. 그런데 은행이 먼저라면요?”', goal:'빚의 규모와 배당 순서, 잔금 전 확인 절차를 짚어 주세요.'},
-  daon:{title:'대리인과 위임장', quote:'“발령이 코앞이긴 한데… 집주인하고 통화는 해 봐야죠?”', goal:'대리권 서류와 소유자 본인, 입금 계좌를 확인해 주세요.'}
+  yunseo:{title:'깡통전세', quote:'“제 첫 집이에요. 창가에 붙은 전단도 이 방 거예요?”'},
+  seorin:{title:'선순위 근저당', quote:'“수첩엔 적어 왔어요. 그런데 은행이 먼저라면요?”'},
+  daon:{title:'대리인과 위임장', quote:'“발령이 코앞이긴 한데… 집주인하고 통화는 해 봐야죠?”'}
 };
 const clearedVisits=new Set();
+function clearKey(id){
+  // Yunseo's original guide clear already required a signature.
+  if(s.mode==='guide' && id==='yunseo')return 'jeonse.guide-clear.v1.yunseo';
+  return 'jeonse.clear.v2.'+s.mode+'.'+id;
+}
 function isCleared(id){
-  try {if(localStorage.getItem('jeonse.guide-clear.v1.'+id)==='1')clearedVisits.add(id);}catch{}
-  return clearedVisits.has(id);
+  const key=clearKey(id);
+  try{if(localStorage.getItem(key)==='1')clearedVisits.add(key);}catch{}
+  return clearedVisits.has(key);
 }
 function saveClear(id){
-  clearedVisits.add(id);
-  try{localStorage.setItem('jeonse.guide-clear.v1.'+id,'1');}catch{}
+  const key=clearKey(id);
+  clearedVisits.add(key);
+  try{localStorage.setItem(key,'1');}catch{}
 }
 const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
 let clock=0,previous=0,speakUntil=0,currentTension=0,toastTimer=0,lastPaint=-1;
 let action='idle',actionStarted=0,displayedLevel=0;
+let listenStarted=null,listenDepth=0;
 const esc=val=>String(val).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const button=(id,label,style='primary')=>'<button type="button" class="'+style+'" data-action="'+id+'">'+label+'</button>';
-const onstage=()=>s.screen==='pick'?s.guest:['title','cases'].includes(s.screen)?'yunseo':s.actor;
+const onstage=()=>s.screen==='pick'?s.guest:s.screen==='title'?'yunseo':s.actor;
 const centerLayout=()=>['chat','decision'].includes(s.screen);
-const background=()=>['title','cases','pick'].includes(s.screen)?'street':'room';
+const background=()=>['title','pick'].includes(s.screen)?'street':'room';
 const lastTurn=()=>s.log[s.log.length-1];
 const suspicion=()=>lastTurn()?.suspicion||0;
 const isTenant=()=>s.mode==='tenant';
 const role=()=>isTenant()?'세입자 시점':'사기꾼 시점';
 function talk(line) {speakUntil=clock+Math.max(1,Math.min(4.8,line.length*.09));}
+function nodBeat(age,duration){
+  if(age<=0 || age>=duration)return 0;
+  return Math.sin(Math.PI*age/duration)**2;
+}
 function paint(dt=0) {
   clock+=dt;
   const w=canvas.clientWidth,h=canvas.clientHeight;
@@ -53,9 +65,15 @@ function paint(dt=0) {
   const center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
   const height=Math.min(h*(mobile?1.18:short?1.58:1.40),w*(mobile?2.42:2.8));
   const top=h*(mobile?.061:short?.015:.053);
-  const speaking = clock < speakUntil;
+  const listening=s.screen==='chat' && s.busy && listenStarted!==null;
+  const listenAge=listening?clock-listenStarted:0;
+  const target=nodBeat(listenAge-.08,.78)+.5*nodBeat(listenAge-.96,.64);
+  // Let an in-flight nod settle into the reply, even when the network responds mid-beat.
+  listenDepth=reduction.matches?0:listenDepth+(target-listenDepth)*(1-Math.exp(-dt*15));
+  if(!target && listenDepth<.001)listenDepth=0;
+  const speaking = !listening && clock < speakUntil;
   Rig.draw(ctx,rig,clock,{
-    center,height,top,tension:currentTension,motion:!reduction.matches,speaking,
+    center,height,top,tension:currentTension,motion:!reduction.matches,speaking,listenDepth,
     action,actionAge:clock-actionStarted
   });
 }
@@ -79,7 +97,7 @@ function goto(screen){
 }
 function reset(){
   s.session='';s.priceNote='';s.caseFile=null;s.story='underwater';s.log=[];s.question='';s.draft='';s.expired=false;
-  displayedLevel=0;currentTension=0;
+  displayedLevel=0;currentTension=0;listenStarted=null;listenDepth=0;
 }
 function notify(msg){$('toast').textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3000);}
 function issue(){return '<p class="notice" role="status">'+esc(s.error)+'</p>';}
@@ -88,7 +106,8 @@ function meter(){
   const n=suspicion(),changed=n>displayedLevel,previousLevel=displayedLevel;
   displayedLevel=n;
   if(!isTenant()){
-    const name=cast[s.actor].name, state=['대화 중','경계 중','상담 중단'][n];
+    const end=lastTurn()?.ending;
+    const name=cast[s.actor].name, state=end?contractResult(end):['대화 중','경계 중','상담 중단'][n];
     const hearts=[0,1].map(i=>'<span class="heart '+(i<2-n?'full':'empty')+'" aria-hidden="true">'+(i<2-n?'♥︎':'♡')+'</span>').join('');
     return '<div class="boss-hud level-'+n+(changed?' hit':'')+'" role="meter" aria-label="'+name+'의 의심도" aria-valuemin="0" aria-valuemax="2" aria-valuenow="'+n+'" aria-valuetext="'+state+', 남은 기회 '+(2-n)+'회">'+
       '<img class="boss-face" src="'+Rig.assetUrl(s.actor,'face.webp')+'" alt=""><div class="boss-info"><div class="boss-title"><strong>'+name+'</strong><span>'+state+'</span></div>'+
@@ -101,18 +120,21 @@ function contractResult(ending){
   if(ending==='signed')return '계약 체결';
   return (ending==='held'||ending==='reviewed')?'계약 보류':'계약 미체결';
 }
-const endingNames={reviewed:'확인할 항목을 정리했다',stopped:'손님이 발길을 돌렸다',held:'오늘은 서명하지 않았다',signed:'계약서에 서명했다',finished:'서명 없이 방문을 마쳤다'};
+const endingNames={declined:'위험을 알아채고 돌아갔다',reviewed:'확인할 항목을 정리했다',stopped:'손님이 발길을 돌렸다',held:'오늘은 서명하지 않았다',signed:'계약서에 서명했다',finished:'서명 없이 방문을 마쳤다'};
+function won(turn){
+  if(!turn.ending || turn.timed_out)return false;
+  return isTenant()?['held','finished'].includes(turn.ending):turn.ending==='signed';
+}
 function resultHeading(last){
-  const signed=last.ending==='signed';
-  const success=!last.timed_out && (isTenant()?!signed:(signed||last.ending==='reviewed'));
-  const reason=last.timed_out?'대화 차례 소진':last.ending==='reviewed'?'두 가지 확인 완료 · 계약 보류':contractResult(last.ending);
+  const success=won(last);
+  const reason=last.timed_out?'대화 차례 소진':contractResult(last.ending);
   return '<div class="result-heading '+(success?'won':'lost')+'"><p class="result-role">'+role()+'</p><h2 class="verdict">'+(success?'성공':'실패')+'</h2><span class="contract-result">'+reason+(last.timed_out?' · 계약 미체결':'')+'</span></div>';
 }
 function decision(){
   const last=lastTurn(), signed=last.ending==='signed';
   return '<section class="dialogue decision">'+resultHeading(last)+
     '<b class="name">'+cast[s.actor].name+'</b><p class="line" aria-live="polite">'+esc(last.reply)+'</p>'+
-    '<div class="actions">'+(!isTenant()?button('characters','캐릭터 선택으로','secondary'):'')+button('recap',signed?'만기일 기록 보기':'상담 돌아보기')+'</div></section>';
+    '<div class="actions">'+button('characters','캐릭터 선택으로','secondary')+button('recap',signed?(s.caseFile?'계약 뒤 기록 보기':'만기일 기록 보기'):'상담 돌아보기')+'</div></section>';
 }
 function conversation(){
   const last=lastTurn();
@@ -120,28 +142,28 @@ function conversation(){
   const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+(isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요')+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
-  const note=s.caseFile?'확인 '+checks.length+' / 2'+(checks.length?' · '+checks.map(k=>s.caseFile.labels[k]).join(' · '):''):isTenant()?(checks.length?checks.map(k=>eventLabels[k]).join(' · '):''):(last?.events||[]).map(e=>eventLabels[e.kind]).join(' · ');
-  return '<section class="dialogue"><div class="meta"><b class="name">'+cast[s.actor].name+'</b><span class="where">'+where+'</span>'+(!isTenant()?button('evidence',s.caseFile?.paper.tab||'매물 메모','evidence-link'):'')+'</div>'+
+  const note=s.caseFile?(isTenant()?'확인한 단서 ':'손님이 파악한 위험 ')+checks.length+' / 2'+(checks.length?' · '+checks.map(k=>s.caseFile.labels[k]).join(' · '):''):isTenant()?(checks.length?checks.map(k=>eventLabels[k]).join(' · '):''):(last?.events||[]).map(e=>eventLabels[e.kind]).join(' · ');
+  return '<section class="dialogue"><div class="meta"><b class="name">'+cast[s.actor].name+'</b><span class="where">'+where+'</span>'+((!isTenant()||s.caseFile)?button('evidence',s.caseFile?.paper.tab||'매물 메모','evidence-link'):'')+'</div>'+
     (note?'<p class="meter-note">'+esc(note)+'</p>':'')+
     (last?'<p class="last-said"><span>나</span> '+esc(last.answer)+'</p>':'')+
     '<p class="line" aria-live="polite">'+esc(s.question)+'</p>'+(last?.prepared?'<small>준비된 대사</small>':'')+controls+issue()+'</section>';
 }
 function recap(){
   const outcome=lastTurn().ending;
-  const lesson=s.caseFile?s.caseFile.lesson:outcome==='signed'?'만기일에 집주인은 보증금을 돌려주지 못했다. 나중에 드러난 사건 기록에는 조직이 세입자 보증금 일부를 자기 몫으로 빼간 사실이 남았다. 집을 처분한 돈으로도 보증금 전액을 메울 수 없었다. 방문 때 본 2천만 원의 가격 차이만으로 조직의 수익이나 피해액을 정할 수는 없었다.':
+  const lesson=s.caseFile?(lastTurn().aftermath||s.caseFile.lesson):outcome==='signed'?'만기일에 집주인은 보증금을 돌려주지 못했다. 나중에 드러난 사건 기록에는 조직이 세입자 보증금 일부를 자기 몫으로 빼간 사실이 남았다. 집을 처분한 돈으로도 보증금 전액을 메울 수 없었다. 방문 때 본 2천만 원의 가격 차이만으로 조직의 수익이나 피해액을 정할 수는 없었다.':
     '이웃집의 거래가는 참고할 단서다. 전단의 1억 원은 집주인이 받고 싶은 가격이다. 보증금이 2천만 원 높다는 사실을 발견했다면 실제 거래 가격과 내 보증금보다 앞선 권리를 확인할 차례다.';
-  return '<section class="end">'+resultHeading(lastTurn())+'<h3>'+endingNames[outcome]+'</h3><p class="lesson">'+esc(lesson)+'</p>'+(s.caseFile?'<a class="case-source" href="'+esc(s.caseFile.source[1])+'" target="_blank" rel="noopener noreferrer">'+esc(s.caseFile.source[0])+'</a>':'')+'<details><summary>나눈 대화와 판단 근거</summary><ul><li>'+cast[s.actor].name+' · '+esc(s.log[0].question)+'</li>'+s.log.map(r=>'<li><p>나 · '+esc(r.answer)+'</p><b>'+cast[s.actor].name+'</b> · '+esc(r.reply)+(r.events||[]).map(e=>'<p class="judgment">'+eventLabels[e.kind]+' · “'+esc(e.quote)+'”</p>').join('')+(r.misconception?'<p class="judgment">다시 볼 점 · 희망가나 등기만으로 돌려받을 금액을 확정할 수 없어요.</p>':'')+'</li>').join('')+'</ul></details><div class="actions">'+button('again','다시 대화하기')+(isTenant()?button('home','시점 다시 고르기','secondary'):button('characters','캐릭터 선택으로','secondary'))+'</div>'+issue()+'</section>';
+  return '<section class="end">'+resultHeading(lastTurn())+'<h3>'+endingNames[outcome]+'</h3><p class="lesson">'+esc(lesson)+'</p>'+(s.caseFile?'<a class="case-source" href="'+esc(s.caseFile.source[1])+'" target="_blank" rel="noopener noreferrer">'+esc(s.caseFile.source[0])+'</a>':'')+'<details><summary>나눈 대화와 판단 근거</summary><ul><li>'+cast[s.actor].name+' · '+esc(s.log[0].question)+'</li>'+s.log.map(r=>'<li><p>나 · '+esc(r.answer)+'</p><b>'+cast[s.actor].name+'</b> · '+esc(r.reply)+(r.events||[]).map(e=>'<p class="judgment">'+eventLabels[e.kind]+' · “'+esc(e.quote)+'”</p>').join('')+(r.misconception?'<p class="judgment">다시 볼 점 · '+esc(s.caseFile?r.reason:'희망가나 등기만으로 돌려받을 금액을 확정할 수 없어요.')+'</p>':'')+'</li>').join('')+'</ul></details><div class="actions">'+button('again','다시 대화하기')+button('characters','캐릭터 선택으로','secondary')+'</div>'+issue()+'</section>';
 }
 function characterPicker(){
   const guide=!isTenant(), selected=s.guest;
   const cards=Object.keys(stories).map(id=>{
-    const done=guide && isCleared(id);
+    const done=isCleared(id);
     return '<button class="choice" data-actor="'+id+'" aria-pressed="'+(id===selected)+'"><img alt="" src="'+Rig.assetUrl(id,done?'cleared.webp':'face.webp')+'"><span><strong>'+cast[id].name+'</strong>'+
-      (guide?'<small>'+stories[id].title+'</small>':'')+'</span>'+(done?'<b class="cleared-stamp">클리어</b>':'')+'</button>';
+      '<small>'+stories[id].title+'</small></span>'+(done?'<b class="cleared-stamp">클리어</b>':'')+'</button>';
   }).join('');
-  return '<section class="select '+(guide?'guide-select':'')+'"><p class="kicker">'+(guide?role():'깡통전세 · '+role())+'</p><h1>'+(guide?'누구에게 사기칠까?':'누구로 플레이할까?')+'</h1><div class="choices">'+cards+'</div>'+
-    '<p class="bio">'+(guide?stories[selected].quote:cast[selected].bio)+'</p><p class="goal">'+(guide?stories[selected].goal:'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
-    button('start',cast[selected].name+(guide?' 만나기':'로 방문하기'))+button(guide?'home':'cases',guide?'시점 다시 고르기':'스토리 다시 고르기','text-btn')+'</div>'+issue()+'</section>';
+  return '<section class="select guide-select"><p class="kicker">'+role()+'</p><h1>'+(guide?'누구에게 사기칠까?':'누구로 플레이할까?')+'</h1><div class="choices">'+cards+'</div>'+
+    '<p class="bio">'+stories[selected].quote+'</p><p class="goal">'+(guide?'성공 조건 · 손님이 정식 계약서에 서명해야 해요.':'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
+    button('start',cast[selected].name+(guide?' 만나기':'로 방문하기'))+button('home','시점 다시 고르기','text-btn')+'</div>'+issue()+'</section>';
 }
 function setEvidence(){
   const paper=s.caseFile?.paper, target=$('flyer');
@@ -164,18 +186,15 @@ function render(){
   const showMeter=['chat','decision'].includes(s.screen);
   $('hud').hidden=!showMeter;
   document.querySelector('.mark').hidden=showMeter;
-  if(showMeter && ($('hud').dataset.value!==s.mode+':'+s.actor+':'+suspicion() || !$('hud').firstChild)){
+  const meterKey=[s.mode,s.actor,suspicion(),lastTurn()?.ending].join(':');
+  if(showMeter && ($('hud').dataset.value!==meterKey || !$('hud').firstChild)){
     $('hud').innerHTML=meter();
-    $('hud').dataset.value=s.mode+':'+s.actor+':'+suspicion();
+    $('hud').dataset.value=meterKey;
   }else if(!showMeter){$('hud').replaceChildren();delete $('hud').dataset.value;}
   let html;
   switch(s.screen){
     case 'title':
       html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>계약 전,<br> 읽음.</h1><p class="synopsis">방을 보러 온 세 사람. <br>서명하기 전, 어떤 말을 주고받을까.</p><div class="start-modes">'+button('guide','사기꾼으로 전세사기 배우기')+button('tenant','사기 당하기','secondary')+'</div>'+issue()+'</section>';break;
-    case 'cases':
-      html='<section class="types"><p class="kicker">'+role()+'</p><h1>스토리 선택</h1><div class="types-list">'+
-        '<button class="row-case playable" data-action="pick"><span><strong>깡통전세</strong><small>창가에 붙은 전단과 집주인이 부른 보증금.</small></span><b>플레이</b></button>'+
-        ['명의 이전','당일 근저당 설정'].map(name=>'<button type="button" class="row-case locked" disabled><strong>'+name+'</strong><span>잠금</span></button>').join('')+'</div></section>';break;
     case 'pick':
       html=characterPicker();break;
     case 'chat':html=conversation();break;
@@ -226,11 +245,13 @@ async function start(){
 async function send(){
   if(s.busy||s.expired||!s.draft.trim())return;
   const typing=document.activeElement===$('reply');
+  listenStarted=clock;speakUntil=clock;
   s.busy=true;s.error='';render();
   try{
     const r=await post('turn',{session:s.session,turn:s.log.length+1,answer:s.draft.trim()});
-    s.log.push(r);if(!isTenant() && (s.caseFile?r.ending==='reviewed':r.ending==='signed'))saveClear(s.actor);s.draft='';s.question=r.reply;s.busy=false;goto(r.ending?'decision':'chat');
+    s.log.push(r);if(won(r))saveClear(s.guest);s.draft='';s.question=r.reply;s.busy=false;goto(r.ending?'decision':'chat');
   }catch(e){s.busy=false;s.expired=e.status===410;s.error=e.message;render();}
+  finally{listenStarted=null;}
   if(typing&&s.screen==='chat'&&!s.expired)$('reply').focus({preventScroll:true});
 }
 function home(){if(s.busy)return;reset();s.mode='guide';s.actor='yunseo';s.guest='yunseo';goto('title');}
@@ -241,9 +262,7 @@ panel.addEventListener('click',e=>{
   switch(b.dataset.action){
     case 'guide':case 'tenant':
       if(startWithMusic&&bgm.paused)playMusic();
-      reset();s.mode=b.dataset.action;s.guest='yunseo';goto(isTenant()?'cases':'pick');break;
-    case 'cases':goto('cases');break;
-    case 'pick':goto('pick');break;
+      reset();s.mode=b.dataset.action;s.guest='yunseo';goto('pick');break;
     case 'evidence':$('paper').showModal();break;
     case 'start':case 'again':start();break;
     case 'characters':reset();goto('pick');break;
