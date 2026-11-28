@@ -54,7 +54,7 @@ function saveClear(id){
   clearedVisits.add(key);
   try{localStorage.setItem(key,'1');}catch{}
 }
-const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
+const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',maxTurns:0,log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
 const aftermathImages=new Map();
 let aftermathGuest=null;
@@ -188,8 +188,11 @@ function decision(){
 }
 function conversation(){
   const last=lastTurn();
-  const where=isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담';
-  const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+(isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요')+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
+  const turn=s.log.length+1;
+  const where=(isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담')+(s.maxTurns?' · '+turn+'/'+s.maxTurns+'턴':'');
+  let prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
+  if(turn===s.maxTurns)prompt=isTenant()?'마지막 대사 · 계약할지 보류할지 말해 주세요':'마지막 대사 · 계약을 제안하거나 상담을 마치세요';
+  const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+prompt+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
   const note=s.caseFile?(isTenant()?'확인한 단서 ':'손님이 파악한 위험 ')+checks.length+' / 2'+(checks.length?' · '+checks.map(k=>s.caseFile.labels[k]).join(' · '):''):isTenant()?(checks.length?checks.map(k=>eventLabels[k]).join(' · '):''):(last?.events||[]).map(e=>eventLabels[e.kind]).join(' · ');
@@ -289,7 +292,7 @@ async function start(){
   s.busy=true;s.error='';render();
   try{
     const data=await post('start',{mode:s.mode,actor:isTenant()?'haejin':s.guest,guest:isTenant()?s.guest:null});
-    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
+    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.maxTurns=data.max_turns;s.question=data.question;s.priceNote=data.price_note;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
     s.busy=false;goto('chat');
   }catch(e){s.busy=false;s.error=e.message;render();}
 }

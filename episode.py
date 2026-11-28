@@ -43,7 +43,10 @@ REFUSAL_REPLY = {
     "tenant": "이 방에서 지금 확인할 수 있는 건 전단의 희망가와 안내받은 보증금이에요. 어떤 부분이 마음에 걸리세요?",
 }
 TOPICS = ("price_gap", "verification")
-MAX_TURNS = 8
+MAX_TURNS = 5
+ROUND_PACING = """짧은 상담이다. 첫 질문은 눈앞의 전단이나 서류에서 바로 짚을 수 있는 사실 하나로 시작한다. 플레이어가 자기 말로 뜻을 설명하면 정확한 용어나 정해진 문장을 요구하지 않는다.
+손님은 처음 궁금했던 점에 자료와 맞는 답을 들으면 그 점을 인정한다. 새로 모순이 드러나지 않았다면 다른 서류를 계속 보태지 않고 계약 제안에 대한 의사를 밝힐 수 있다. 실제로 요구한 증빙이 빠졌다면 무엇이 없는지만 짧게 말한다.
+turns_left는 이번 답장 뒤에 남는 플레이어 차례다. 한 차례만 남으면 새로운 조사 과제를 열지 말고 지금 판단할 쟁점을 한 문장으로 짚는다. 마지막에는 새 질문을 남기지 않는다. 플레이어가 아직 결정하지 않았다면 차례가 끝난다는 이유만으로 서명·보류·퇴장을 지어내지 않는다."""
 RESPONSE_FIELDS = {
     "reply": {"type": "string"},
     "reason": {"type": "string"},
@@ -149,7 +152,7 @@ def start(actor, mode="guide", guest=None, story=None):
             raise EpisodeError(503, "진행 중인 방문이 많아요. 잠시 뒤 다시 시작해 주세요.")
         token = secrets.token_urlsafe(24)
         _sessions[token] = Session(actor, mode, guest, story)
-    return {"session": token, "mode": mode, "actor": actor, "guest": guest, "story": story,
+    return {"session": token, "mode": mode, "actor": actor, "guest": guest, "story": story, "max_turns": MAX_TURNS,
             "question": opening(actor, guest, story), "price_note": "" if case else EVIDENCE["price_basis"],
             "case_file": {k: case[k] for k in ("paper","labels","lesson","source")} if case else None}
 
@@ -210,7 +213,7 @@ def evaluate(model, key, session, answer):
         "known_topics": sorted(session.topics), "player_notes": session.notes,
         "recent": [{"player": t["answer"], "character": t["reply"]} for t in history[-3:]],
         "prior_suspicion": history[-1]["suspicion"] if history else 0,
-        "turn": len(history)+1, "last_turn": len(history)+1 == MAX_TURNS, "player": answer,
+        "turn": len(history)+1, "turns_left": MAX_TURNS-len(history)-1, "last_turn": len(history)+1 == MAX_TURNS, "player": answer,
     }
     instructions = COMMON + "\n" + ROLES[session.mode]
     schema = SCHEMA
@@ -225,7 +228,7 @@ def evaluate(model, key, session, answer):
         fields.update(GUIDE_FIELDS)
         fields.update(reply=RESPONSE_FIELDS["reply"], reason=RESPONSE_FIELDS["reason"])
         schema = {**schema, "properties": fields, "required": list(fields)}
-    body = {"model": model, "store": False, "instructions": instructions,
+    body = {"model": model, "store": False, "instructions": instructions + "\n" + ROUND_PACING,
             "input": json.dumps(context, ensure_ascii=False), "max_output_tokens": 1100,
             "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": schema}}}
     req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(),
@@ -282,7 +285,7 @@ def outcome(mode, verdict, level, turn, topics, case=None):
 
 def submit(data, model, key):
     token, turn, answer = data.get("session"), data.get("turn"), data.get("answer")
-    if type(turn) is not int or not 1 <= turn <= MAX_TURNS or not isinstance(answer, str) or not 0 < len(answer.strip()) <= 400:
+    if type(turn) is not int or turn < 1 or not isinstance(answer, str) or not 0 < len(answer.strip()) <= 400:
         raise EpisodeError(400, "대사는 1~400자로 입력해 주세요.")
     with _registry:
         s = _sessions.get(token) if isinstance(token, str) else None
@@ -298,6 +301,8 @@ def submit(data, model, key):
             raise EpisodeError(409, "이미 답한 차례예요.")
         if turn != len(s.history)+1 or (s.history and s.history[-1]["ending"]):
             raise EpisodeError(409, "현재 대화 차례를 확인해 주세요.")
+        if turn > MAX_TURNS:
+            raise EpisodeError(410, "다섯 차례를 모두 사용했어요. 새로 방문해 주세요.")
         v = evaluate(model, key, s, answer)
         before = s.history[-1]["suspicion"] if s.history else 0
         case = GUIDE_CASES.get(s.story)

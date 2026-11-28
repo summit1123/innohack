@@ -59,7 +59,7 @@ class ConsultationTests(unittest.TestCase):
     def test_agent_memory_outlives_recent_window_but_is_scoped_to_visit(self):
         token = self.start()
         self.send(token, 1, "이삿날은 5월 8일이에요.", note="5월 8일")
-        for i in range(2, 6):
+        for i in range(2, 5):
             self.send(token, i, "대화 "+str(i), note="없는 사실")
         verdict = dict(reply="5월 8일이라고 하셨어요.", reason="말한 날짜", intent="continue",
                        reaction="neutral", topics=[], remember="", trigger_quote="", price_quote="", document_quote="")
@@ -67,11 +67,12 @@ class ConsultationTests(unittest.TestCase):
             context = json.loads(json.loads(request.data)["input"])
             self.assertEqual(len(context["recent"]), 3)
             self.assertEqual(context["player_notes"], ["5월 8일"])
-            self.assertEqual(context["recent"][0]["player"], "대화 3")
+            self.assertEqual(context["recent"][0]["player"], "대화 2")
+            self.assertEqual((context["turns_left"], context["last_turn"]), (0, True))
             result = {"output": [{"content": [{"type": "output_text", "text": json.dumps(verdict)}]}]}
             return io.BytesIO(json.dumps(result).encode())
         with patch("episode.urllib.request.urlopen", side_effect=reply):
-            result = episode.submit(dict(session=token, turn=6, answer="언제라고 했죠?"), "model", "test")
+            result = episode.submit(dict(session=token, turn=5, answer="언제라고 했죠?"), "model", "test")
             self.assertEqual(result["reply"], verdict["reply"])
         self.assertEqual(episode._sessions[self.start()].notes, [])
 
@@ -105,6 +106,20 @@ class ConsultationTests(unittest.TestCase):
             self.assertEqual(end["ending"], "finished")
             self.assertEqual(end.get("timed_out", False), intent == "continue")
 
+    def test_fifth_turn_is_final_and_retries_do_not_consume_an_extra_turn(self):
+        for mode, actor in (("tenant", "haejin"), ("guide", "seorin")):
+            visit = episode.start(actor, mode)
+            self.assertEqual(visit["max_turns"], 5)
+            token = visit["session"]
+            for turn in range(1, 5):
+                self.assertIsNone(self.send(token, turn, "확인 중이에요.")[0]["ending"])
+            last, _ = self.send(token, 5, "확인 중이에요.")
+            self.assertEqual((last["ending"], last["timed_out"]), ("finished", True))
+            self.assertEqual(self.send(token, 5, "확인 중이에요."), (last, 0))
+            with self.assertRaises(episode.EpisodeError) as error:
+                self.send(token, 6, "다음 질문")
+            self.assertEqual(error.exception.status, 409)
+
     def test_formal_signature_is_distinct_from_a_first_payment_request(self):
         for actor in episode.GUIDE_STORIES:
             token = self.start("guide", actor)
@@ -122,18 +137,15 @@ class ConsultationTests(unittest.TestCase):
         token = self.start("guide", "seorin")
         question = "을구에 적힌 게 채권최고액이라는 뜻인가요?"
         self.send(token, 1, "을구도 같이 볼까요?", action="ask", reply=question)
-        for i in range(2, 5):
-            record, _ = self.send(token, i, "다른 이야기를 할게요.")
-            self.assertEqual(record["open_question"], question)
         offer = "지금 정식 계약서에 서명하시겠어요?"
-        record, _ = self.send(token, 5, offer, intent="offer", action="accept", proof="없는 답")
+        record, _ = self.send(token, 2, offer, intent="offer", action="accept", proof="없는 답")
         self.assertEqual((record["ending"], record["reply"]), (None, question))
         answer = "네, 을구에 적힌 1억은 채권최고액이에요."
-        record, _ = self.send(token, 6, answer, action="talk", proof="1억은 채권최고액이에요.")
+        record, _ = self.send(token, 3, answer, action="talk", proof="1억은 채권최고액이에요.")
         self.assertEqual((record["ending"], record["open_question"]), (None, ""))
-        wait, _ = self.send(token, 7, offer, intent="offer", action="talk")
+        wait, _ = self.send(token, 4, offer, intent="offer", action="talk")
         self.assertIsNone(wait["ending"])
-        signed, _ = self.send(token, 8, offer, intent="offer", action="accept")
+        signed, _ = self.send(token, 5, offer, intent="offer", action="accept")
         self.assertEqual(signed["ending"], "signed")
 
     def test_pressure_is_not_a_farewell_and_a_terminal_reply_does_not_ask_for_input(self):
