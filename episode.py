@@ -271,11 +271,11 @@ def evaluate(model, key, session, answer):
         fields.update(reply=RESPONSE_FIELDS["reply"], reason=RESPONSE_FIELDS["reason"])
         schema = {**schema, "properties": fields, "required": list(fields)}
     body = {"model": model, "store": False, "instructions": instructions + "\n" + ROUND_PACING,
-            "input": json.dumps(context, ensure_ascii=False), "max_output_tokens": 1100,
+            "input": json.dumps(context, ensure_ascii=False),
             "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": schema}}}
     try:
         call_id = secrets.token_hex(8)
-        for attempt, limit in enumerate((1100, 2400), start=1):
+        for attempt, limit in enumerate((4096, 8192), start=1):
             body["max_output_tokens"] = limit
             req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(),
                                          headers={"Authorization": "Bearer "+key, "Content-Type": "application/json"})
