@@ -36,7 +36,8 @@ function paint(dt=0) {
   const inConsultation=['chat','decision','end'].includes(s.screen);
   const tension=inConsultation && !isTenant() ? suspicion()/2 : 0;
   currentTension+= (tension-currentTension)*(reduction.matches?1:1-Math.exp(-dt*5));
-  const center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
+  let center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
+  if(centered && s.actor==='daon')center=w*(mobile?.42:.37);
   const height=Math.min(h*(mobile?1.18:short?1.58:1.40),w*(mobile?2.42:2.8));
   const top=h*(mobile?.061:short?.015:.053);
   const speaking = clock < speakUntil;
