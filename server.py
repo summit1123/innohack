@@ -69,7 +69,7 @@ class GameHandler(SimpleHTTPRequestHandler):
             if self.path.startswith("/api/episode/"):
                 try:
                     if self.path.endswith("/start"):
-                        return self.answer(200, episode.start(data.get("actor"),data.get("mode","guide")))
+                        return self.answer(200, episode.start(data.get("actor"),data.get("mode","guide"),data.get("guest"),data.get("story","underwater")))
                     return self.answer(200, episode.submit(data, MODEL, api_key()))
                 except episode.EpisodeError as exc:
                     return self.answer(exc.status, {"error":str(exc)})

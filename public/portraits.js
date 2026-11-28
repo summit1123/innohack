@@ -161,7 +161,7 @@ const Rig = (() => {
       const x=rig.eyes.x+rig.eyes.w+65;
       const y=rig.eyes.y-8-(pose.motion?(1-emphasis)*12:0);
       ctx.translate(x,y);ctx.rotate(curious?.17:-.12);
-      ctx.font='bold 68px Georgia, serif';ctx.lineJoin='round';ctx.lineWidth=7;
+      ctx.font='700 62px Galmuri11, sans-serif';ctx.lineJoin='round';ctx.lineWidth=7;
       ctx.strokeStyle='#473c43';ctx.fillStyle=curious?'#fff5d3':'#ffcf90';
       const glyph=curious?'?':'!';
       ctx.strokeText(glyph,0,0);ctx.fillText(glyph,0,0);ctx.restore();

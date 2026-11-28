@@ -15,20 +15,26 @@ CAST = {
 }
 OPENINGS = {
     "yunseo": "안녕하세요. 사진으로 볼 때보다 햇빛이 잘 드네요. 이 방이 전화로 말씀하신 전세 1억 2천짜리죠?",
-    "seorin": "여기 맞네요, 302호. 제가 수첩에 전세 1억 2천만 원이라고 적어 왔는데, 맞아요?",
+    "seorin": "여기 맞네요. 제가 수첩에 전세 1억 2천만 원이라고 적어 왔는데, 맞아요?",
     "daon": "안녕하세요, 다온이에요. 골목을 그려 본 적은 있는데 이 집에 들어온 건 처음이네요. 여기 전세가 1억 2천이라고 하셨죠?",
     "haejin": "들어오세요. 햇빛이 이 시간에 제일 잘 들어요. 이 방 전세는 1억 2천만 원이에요.",
 }
+TENANT_OPENINGS = {
+    "yunseo": "윤서 씨죠? 첫 독립 준비하신다고요. 편하게 둘러보세요. 전세는 1억 2천만 원이에요.",
+    "seorin": "서린 씨, 직장에서 여기까지 걸어오셨어요? 보셨던 방이 여기예요. 전세는 1억 2천만 원이고요.",
+    "daon": "다온 씨, 그림 그릴 자리는 창가가 밝아서 좋아요. 이 방 전세는 1억 2천만 원이에요.",
+}
 SIGNED_REPLIES = {
-    "haejin": "네, 서명 확인했어요. 여기 302호 계약서 한 부 챙겨 가세요.",
+    "haejin": "네, 서명 확인했어요. 여기 계약서 한 부 챙겨 가세요.",
     "yunseo": "그럼 오늘 계약할게요. 여기 제 이름 쓰면 되죠? …네, 서명했어요.",
     "seorin": "오늘 날짜로 계약할게요. 서명했어요. 제 계약서도 한 부 챙겨 갈게요.",
     "daon": "이제 진짜 이사하는구나. 좋아요, 오늘 계약할게요. 여기 서명했어요.",
 }
 EVIDENCE = {
-    "flyer": "창가의 전단은 이 방, 302호의 매매 희망가 1억 원이다. 실제로 거래된 가격이 아니다.",
-    "quote": "해진이 안내한 302호의 전세보증금은 1억 2천만 원이다. 전단의 매매 희망가보다 2천만 원 높다.",
-    "unknown": "실제 시세, 선순위 권리, 반환보증 가입 여부, 보증금 회수액은 미확인이다. 장면에 등기나 실거래 자료는 없다.",
+    "flyer": "창가의 전단은 이 방의 매매 희망가 1억 원이다. 실제로 거래된 가격이 아니다.",
+    "quote": "이 방의 전세보증금은 1억 2천만 원이다. 전단의 매매 희망가보다 2천만 원 높다.",
+    "price_basis": "지난달 옆 동에서 같은 면적의 원룸이 9,800만 원에 팔렸다. 집주인은 그 거래를 참고해 이 방을 1억 원에 내놨다.",
+    "unknown": "실제 시세, 선순위 권리, 반환보증 가입 여부, 보증금 회수액은 미확인이다. 방 안에는 집주인이 남긴 가격 메모만 있다. 이 방의 실거래 내역과 등기 자료는 없다.",
 }
 REFUSAL_REPLY = {
     "guide": "돈이 오가는 일이라 잠시 멈추고 싶어요. 제가 먼저 확인할 수 있는 자료가 있을까요?",
@@ -48,10 +54,11 @@ RESPONSE_FIELDS = {
     "remember": {"type": "string"},
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "properties": RESPONSE_FIELDS, "required": list(RESPONSE_FIELDS)}
-COMMON = """부산 302호에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
+COMMON = """부산의 원룸에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
 reply는 자연스러운 한국어 해요체 한두 문장. 상대의 일상 얘기도 받아 주고, 가격이 화제에 오르면 현장의 단서와 연결한다.
 전기·직업·소지품 등 인물 배경은 말투를 잡는 용도다. 상대가 방금 꺼내지 않은 사적인 화제로 돌아가지 않는다. 돈 얘기에 방 배치나 가구 이야기로 답하지 않는다.
 이미 한 인사나 질문, 같은 숫자를 매번 되풀이하지 않는다. 한 번에 질문은 하나까지. 미확인 사실을 사실처럼 말하지 않는다.
+가격을 왜 1억으로 정했는지 물으면 facts.price_basis의 옆 동 거래와 이 방의 희망가를 구별해 대화해라. 세입자 캐릭터는 메모에서 본 내용으로 확인하고, 해진은 집주인이 남긴 메모를 근거로 설명한다. 데이터에 없는 가격 근거나 거래 사례를 만들지 않는다.
 전단에 적힌 가격이 맞는지만 묻는 사람에게는 그게 희망가라고 답하면 충분하다. 묻지 않은 손해액이나 예방법까지 한꺼번에 강의하지 않는다.
 이 방의 전단은 매도 희망가다. 보증금이 2천만 원 높아도 그 차이가 확정 손해액은 아니다. 예컨대 선순위는 집이 팔릴 때 나보다 먼저 돈 받을 권리라고 풀어 말할 수 있다.
 질문에 답하고, 자료를 요청받으면 이 방에서 알 수 있는 범위와 실거래·등기 등 다음에 확인할 자료를 자연스럽게 말한다.
@@ -69,8 +76,8 @@ ROLES = {
 두 번째 unsupported/pressure가 되면 무엇이 마음에 걸려 오늘은 그만두는지 말한다. 상대가 조건 없이 지금 정식 임대차계약을 맺자고 직접 제안하거나 서명할지 물으면 intent=offer. 단순 가계약금, 나중의 약속·가정, 서류 확인 후 계약, 보류는 offer가 아니다. offer 첫 턴은 방에 대해 한 가지 되묻는다. 실제 보류·작별을 존중한다.
 trigger_quote는 이번 player 발화에서 직접 한 근거 없는 단정이나 확인을 막는 압박을 원문 그대로 발췌한다. 다른 사람의 말 인용, 질문, 단정의 부정, 자기 정정은 맥락 전체로 판단한다. '전액 반환을 장담할 수 없어요'와 '누가 무조건 안전하다고 해도 확인하세요'는 경계 사건이 아니다. 압박과 단정이 한 발화에 있어도 한 사건이다. 다른 경우 trigger_quote는 빈 문자열. price_quote와 document_quote도 비워 둔다.
 두 번째 턴부터 플레이어가 가격 차이와 확인할 자료를 둘 다 짚어 네 질문에 답했고 남은 질문도 없다면 resolved로 정리하고 네가 다음에 확인할 것을 말하며 마친다.""",
-    "tenant": """너는 302호를 안내하는 해진, 플레이어는 첫 전셋집을 보러 온 세입자다. 세입자 대신 질문하거나 결정하지 않는다.
-전단을 물으면 같은 302호의 매도 희망가라고 답한다. 확인하지 않고 진행하겠다는 플레이어를 위한 예방 체험이다. 송금 방법·계좌나 설득 기술을 주지 않는다.
+    "tenant": """너는 방을 안내하는 해진, 플레이어는 첫 전셋집을 보러 온 세입자다. 세입자 대신 질문하거나 결정하지 않는다.
+전단을 물으면 같은 방의 매도 희망가라고 답한다. 확인하지 않고 진행하겠다는 플레이어를 위한 예방 체험이다. 송금 방법·계좌나 설득 기술을 주지 않는다.
 가격이나 권리를 캐물으면 잠시 머뭇거리더라도 물은 사실에 답한다. 안심시키기 위한 서류나 안전 보장을 꾸미지 않는다.
 플레이어가 조건 없이 지금 서명·송금을 진행하겠다고 결정한 경우만 commit이다. 확인을 전제로 한 미래 계획은 commit이 아니다. hold/leave/commit이면 그 결정을 받아들이고 끝낸다.
 플레이어가 전단을 확정 실거래가로 전제하거나 2천만 원을 반드시 잃는다고 전제하면 질문형이어도 reaction=misconception. 그 오해만 간단하게 풀어 준다. 열린 질문('희망가예요, 실거래가예요?')은 오해가 아니다. 다른 발화는 neutral 또는 grounded. trigger_quote는 비워 둔다.
@@ -90,6 +97,7 @@ class EpisodeError(Exception):
 class Session:
     actor: str
     mode: str
+    guest: str | None = None
     touched: float = field(default_factory=time.monotonic)
     history: list = field(default_factory=list)
     topics: set = field(default_factory=set)
@@ -101,7 +109,15 @@ _sessions = {}
 _registry = threading.Lock()
 
 
-def start(actor, mode="guide"):
+def opening(actor, guest=None):
+    return TENANT_OPENINGS[guest] if actor == "haejin" and guest else OPENINGS[actor]
+
+
+def start(actor, mode="guide", guest=None, story="underwater"):
+    if story != "underwater":
+        raise EpisodeError(400, "아직 열리지 않은 스토리예요.")
+    if guest is not None and (mode != "tenant" or guest not in tuple(TENANT_OPENINGS)):
+        raise EpisodeError(400, "플레이할 세입자를 다시 골라 주세요.")
     if mode not in ROLES or actor not in (("yunseo", "seorin", "daon") if mode == "guide" else ("haejin",)):
         raise EpisodeError(400, "시점에 맞는 상담 상대를 골라 주세요.")
     with _registry:
@@ -111,8 +127,8 @@ def start(actor, mode="guide"):
         if len(_sessions) >= 1000:
             raise EpisodeError(503, "진행 중인 방문이 많아요. 잠시 뒤 다시 시작해 주세요.")
         token = secrets.token_urlsafe(24)
-        _sessions[token] = Session(actor, mode)
-    return {"session": token, "mode": mode, "actor": actor, "question": OPENINGS[actor]}
+        _sessions[token] = Session(actor, mode, guest)
+    return {"session": token, "mode": mode, "actor": actor, "guest": guest, "question": opening(actor, guest), "price_note": EVIDENCE["price_basis"]}
 
 
 def evaluate(model, key, session, answer):
@@ -120,7 +136,8 @@ def evaluate(model, key, session, answer):
         raise EpisodeError(503, "캐릭터 대화를 연결하지 못했어요. 서버의 API 키를 확인해 주세요.")
     history = session.history
     context = {
-        "character": CAST[session.actor], "facts": EVIDENCE, "opening": OPENINGS[session.actor],
+        "character": CAST[session.actor], "facts": EVIDENCE, "opening": opening(session.actor, session.guest),
+        "player_character": CAST.get(session.guest) if session.guest else None,
         "known_topics": sorted(session.topics), "player_notes": session.notes,
         "recent": [{"player": t["answer"], "character": t["reply"]} for t in history[-3:]],
         "prior_suspicion": history[-1]["suspicion"] if history else 0,
@@ -212,9 +229,11 @@ def submit(data, model, key):
             s.notes = (s.notes+[note])[-4:]
         end = outcome(s.mode, v, level, turn, s.topics)
         reply = SIGNED_REPLIES[s.actor] if end == "signed" else v["reply"].strip()
-        record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else OPENINGS[s.actor],
+        record = {"turn": turn, "question": s.history[-1]["reply"] if s.history else opening(s.actor, s.guest),
                   "answer": answer, "reply": reply, "reason": v["reason"].strip(),
                   "checks": checks, "events": events, "misconception": s.mode == "tenant" and v["reaction"] == "misconception",
                   "raised": bool(events), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
+        if end == "finished" and v["intent"] != "leave":
+            record["timed_out"] = True
         s.history.append(record)
         return record

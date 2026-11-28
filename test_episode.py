@@ -79,6 +79,27 @@ class ConsultationTests(unittest.TestCase):
         r, _ = self.send(session, 2, "등기와 실거래를 함께 봐요.", "grounded", "resolved", ["verification"])
         self.assertEqual(r["ending"], "held")
 
+    def test_story_and_selected_tenant_carry_through_to_the_record(self):
+        for guest, greeting in episode.TENANT_OPENINGS.items():
+            visit = episode.start("haejin", "tenant", guest)
+            self.assertEqual((visit["question"], visit["price_note"]), (greeting, episode.EVIDENCE["price_basis"]))
+            self.assertEqual(episode._sessions[visit["session"]].guest, guest)
+            record, _ = self.send(visit["session"], 1, "오늘은 보류할게요.", intent="hold")
+            self.assertEqual(record["question"], greeting)
+        for args in [("haejin", "tenant", "haejin"), ("yunseo", "guide", "daon"), ("haejin", "tenant", None, "mortgage")]:
+            with self.assertRaises(episode.EpisodeError):
+                episode.start(*args)
+        self.assertEqual(episode.start("haejin", "tenant")["question"], episode.OPENINGS["haejin"])
+
+    def test_leaving_and_running_out_of_turns_are_distinct(self):
+        for intent in ("leave", "continue"):
+            session = self.start()
+            for turn in range(1, episode.MAX_TURNS):
+                self.send(session, turn, "질문")
+            end, _ = self.send(session, episode.MAX_TURNS, "마지막 대사", intent=intent)
+            self.assertEqual(end["ending"], "finished")
+            self.assertEqual(end.get("timed_out", False), intent == "continue")
+
     def test_formal_signature_is_distinct_from_a_first_payment_request(self):
         token = self.start("guide", "daon")
         offer, _ = self.send(token, 1, "가계약금을 먼저 보내실래요?")
