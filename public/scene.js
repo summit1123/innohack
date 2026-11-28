@@ -191,7 +191,7 @@ function conversation(){
   const turn=s.log.length+1;
   const where=(isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담')+(s.maxTurns?' · '+turn+'/'+s.maxTurns+'턴':'');
   let prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
-  if(turn===s.maxTurns)prompt=isTenant()?'마지막 대사 · 계약할지 보류할지 말해 주세요':'마지막 대사 · 계약을 제안하거나 상담을 마치세요';
+  if(turn===s.maxTurns)prompt=isTenant()?'마지막 턴 · 서명 / 보류':'마지막 턴 · 제안 / 보류';
   const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+prompt+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
