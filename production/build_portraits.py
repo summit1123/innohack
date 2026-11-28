@@ -220,7 +220,8 @@ def build_parts(dest, image, actor):
     for name,layer in (("head",head),("hair",hair),("torso",torso)):
         sprite=Image.fromarray(layer)
         box=sprite.getchannel("A").getbbox()
-        sprite.crop(box).save(dest/(name+".webp"),lossless=True,method=5)
+        encoding = {"quality": 97, "method": 6} if name == "torso" else {"lossless": True, "method": 5}
+        sprite.crop(box).save(dest/(name+".webp"), **encoding)
         parts[name]=dict(x=box[0],y=box[1])
     Image.fromarray(image).crop(actor["face_crop"]).resize((256,256),Image.Resampling.LANCZOS).save(dest/"face.webp",quality=93)
     return dict(parts=parts,neckPivot=actor["neck_pivot"],hairPivot=actor["hair_pivot"])

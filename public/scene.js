@@ -8,9 +8,35 @@ const cast = {
   haejin:{name:'해진'}
 };
 const stories={
-  yunseo:{title:'깡통전세', quote:'“제 첫 집이에요. 창가에 붙은 전단도 이 방 거예요?”'},
-  seorin:{title:'선순위 근저당', quote:'“수첩엔 적어 왔어요. 그런데 은행이 먼저라면요?”'},
-  daon:{title:'대리인과 위임장', quote:'“발령이 코앞이긴 한데… 집주인하고 통화는 해 봐야죠?”'}
+  yunseo:{id:'underwater',title:'깡통전세', quote:'“제 첫 집이에요. 창가에 붙은 전단도 이 방 거예요?”'},
+  seorin:{id:'mortgage',title:'선순위 근저당', quote:'“수첩엔 적어 왔어요. 그런데 은행이 먼저라면요?”'},
+  daon:{id:'proxy',title:'대리인과 위임장', quote:'“발령이 코앞이긴 한데… 집주인하고 통화는 해 봐야죠?”'}
+};
+const signedReviews={
+  underwater:{
+    heading:'집을 팔아도 윤서의 보증금이 모자란다면?',
+    clue:'창가 전단의 1억 원은 집주인의 매매 희망가예요. 계약한 보증금은 그보다 높은 1억 2천만 원이에요.',
+    risk:'집주인이 돈을 돌려주지 못하면 집을 팔아도 보증금이 부족할 수 있어요. 전단만으로 실제 손실액을 정할 수는 없어요.',
+    check:'근처 비슷한 집이 실제로 얼마에 팔렸는지 보고, 등기부에서 내 보증금보다 앞선 권리를 확인해요.',
+    source:'https://m.khug.or.kr/jeonse/web/s03/s030104.jsp', sourceTitle:'HUG · 집값 확인하기',
+    reflection:'“그날 창가에서 본 건 집주인이 받고 싶은 가격이었어요. 실제로 팔린 가격도 찾아볼걸요.”'
+  },
+  mortgage:{
+    heading:'서린보다 은행이 먼저 돈을 받는다면?',
+    clue:'등기부에 적힌 은행 담보 한도 1억 원에 보증금 1억 원을 더하면, 추정 집값 1억 5천만 원을 넘어요.',
+    risk:'집이 경매로 넘어가면 먼저 설정된 근저당 때문에 은행에 먼저 배당되고, 서린 몫이 부족할 수 있어요. 담보 한도와 실제 남은 빚은 다를 수 있어요.',
+    check:'남은 대출액을 확인하고 잔금일 말소를 계약 조건에 적어요. 상환 약속이 지켜졌는지 등기부에서 말소까지 확인해요.',
+    source:'https://www.khug.or.kr/jeonse/web/s03/s030105.jsp', sourceTitle:'HUG · 등기부 읽기',
+    reflection:'“‘곧 갚겠다’는 말은 수첩에 남았는데, 은행 근저당이 정말 지워졌는지는 확인하지 못했어요.”'
+  },
+  proxy:{
+    heading:'다온의 보증금을 받을 권한은 누구에게 있었을까?',
+    clue:'위임장에는 소유자 인감이 없고 증빙도 빠져 있어요. 보증금 1억 1천만 원을 받을 계좌에는 대리인 이름이 적혀 있어요.',
+    risk:'계약을 대신할 권한과 돈을 받을 권한은 별개예요. 수령 권한이 없는 사람에게 보내면 집주인에게 보증금을 지급했는지 다툼이 생길 수 있어요.',
+    check:'위임장과 본인 증빙을 대조하고 집주인에게 직접 계약 조건과 수령인을 확인해요. 확인될 때까지 송금은 멈춰요.',
+    source:'https://m.khug.or.kr/jeonse/web/s03/s030203.jsp', sourceTitle:'HUG · 대리인 확인하기',
+    reflection:'“집주인이 계약을 맡겼다는 말만 들었어요. 제 보증금을 누가 받아도 되는지는 따로 물어볼걸요.”'
+  }
 };
 const clearedVisits=new Set();
 function clearKey(id){
@@ -30,6 +56,8 @@ function saveClear(id){
 }
 const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
+const aftermathImages=new Map();
+let aftermathGuest=null;
 let clock=0,previous=0,speakUntil=0,currentTension=0,toastTimer=0,lastPaint=-1;
 let action='idle',actionStarted=0,displayedLevel=0;
 let listenStarted=null,listenDepth=0;
@@ -42,6 +70,18 @@ const lastTurn=()=>s.log[s.log.length-1];
 const suspicion=()=>lastTurn()?.suspicion||0;
 const isTenant=()=>s.mode==='tenant';
 const role=()=>isTenant()?'세입자 시점':'사기꾼 시점';
+function updatePortrait(){
+  const clearedPick=s.screen==='pick' && !isTenant() && isCleared(s.guest);
+  const signedEnding=['decision','end'].includes(s.screen) && !isTenant() && lastTurn()?.ending==='signed';
+  aftermathGuest=clearedPick || signedEnding ? s.guest : null;
+  if(!aftermathGuest || aftermathImages.has(aftermathGuest))return;
+  const id=aftermathGuest;
+  aftermathImages.set(id,null);
+  Rig.loadImage(Rig.assetUrl(id,'aftermath.webp')).then(image=>{
+    aftermathImages.set(id,image);
+    if(aftermathGuest===id)paint();
+  }).catch(()=>aftermathImages.delete(id));
+}
 function talk(line) {speakUntil=clock+Math.max(1,Math.min(4.8,line.length*.09));}
 function nodBeat(age,duration){
   if(age<=0 || age>=duration)return 0;
@@ -57,7 +97,6 @@ function paint(dt=0) {
   const bg=backdrops[background()];
   if(bg){const scale=Math.max(w/bg.width,h/bg.height);ctx.drawImage(bg,(w-bg.width*scale)/2,(h-bg.height*scale)*.48,bg.width*scale,bg.height*scale);}
   else ctx.clearRect(0,0,w,h);
-  const rig=refs[onstage()]; if(!rig)return;
   const mobile=w<=h, short=h<540&&!mobile, centered=centerLayout();
   const inConsultation=['chat','decision','end'].includes(s.screen);
   const tension=inConsultation && !isTenant() ? suspicion()/2 : 0;
@@ -65,6 +104,13 @@ function paint(dt=0) {
   const center=w*(mobile?.52:short&&s.screen==='end'?.75:centered?.53:.692);
   const height=Math.min(h*(mobile?1.18:short?1.58:1.40),w*(mobile?2.42:2.8));
   const top=h*(mobile?.061:short?.015:.053);
+  const illustration=aftermathImages.get(aftermathGuest);
+  if(illustration){
+    const width=height*illustration.naturalWidth/illustration.naturalHeight;
+    ctx.drawImage(illustration,center-width/2,top,width,height);
+    return;
+  }
+  const rig=refs[onstage()]; if(!rig)return;
   const listening=s.screen==='chat' && s.busy && listenStarted!==null;
   const listenAge=listening?clock-listenStarted:0;
   const target=nodBeat(listenAge-.08,.78)+.5*nodBeat(listenAge-.96,.64);
@@ -110,7 +156,7 @@ function meter(){
     const name=cast[s.actor].name, state=end?contractResult(end):['대화 중','경계 중','상담 중단'][n];
     const hearts=[0,1].map(i=>'<span class="heart '+(i<2-n?'full':'empty')+'" aria-hidden="true">'+(i<2-n?'♥︎':'♡')+'</span>').join('');
     return '<div class="boss-hud level-'+n+(changed?' hit':'')+'" role="meter" aria-label="'+name+'의 의심도" aria-valuemin="0" aria-valuemax="2" aria-valuenow="'+n+'" aria-valuetext="'+state+', 남은 기회 '+(2-n)+'회">'+
-      '<img class="boss-face" src="'+Rig.assetUrl(s.actor,'face.webp')+'" alt=""><div class="boss-info"><div class="boss-title"><strong>'+name+'</strong><span>'+state+'</span></div>'+
+      '<img class="boss-face" src="'+Rig.assetUrl(s.actor,end==='signed'?'cleared.webp':'face.webp')+'" alt=""><div class="boss-info"><div class="boss-title"><strong>'+name+'</strong><span>'+state+'</span></div>'+
       '<div class="boss-lives"><span>남은 기회</span><b>'+hearts+'</b></div></div></div>';
   }
   const level=['아직 안 짚음','한 가지 확인','두 가지 확인'][n];
@@ -132,8 +178,12 @@ function resultHeading(last){
 }
 function decision(){
   const last=lastTurn(), signed=last.ending==='signed';
-  return '<section class="dialogue decision">'+resultHeading(last)+
-    '<b class="name">'+cast[s.actor].name+'</b><p class="line" aria-live="polite">'+esc(last.reply)+'</p>'+
+  const review=signed && !isTenant() && signedReviews[s.story];
+  const note=review?'<section class="signed-review" aria-labelledby="review-title"><h3 id="review-title">'+review.heading+'</h3><dl>'+
+    [['계약서의 단서',review.clue],['피해가 생기는 이유',review.risk],['서명 전 확인',review.check]].map(([label,copy])=>
+      '<div><dt>'+label+'</dt><dd>'+copy+'</dd></div>').join('')+'</dl><a href="'+review.source+'" target="_blank" rel="noopener noreferrer">'+review.sourceTitle+'</a></section>':'';
+  return '<section class="dialogue decision'+(review?' with-review':'')+'"><div class="decision-beat">'+resultHeading(last)+
+    '<b class="name">'+cast[s.actor].name+'</b><p class="line" aria-live="polite">'+esc(last.reply)+'</p></div>'+note+
     '<div class="actions">'+button('characters','캐릭터 선택으로','secondary')+button('recap',signed?(s.caseFile?'계약 뒤 기록 보기':'만기일 기록 보기'):'상담 돌아보기')+'</div></section>';
 }
 function conversation(){
@@ -162,7 +212,7 @@ function characterPicker(){
       '<small>'+stories[id].title+'</small></span>'+(done?'<b class="cleared-stamp">클리어</b>':'')+'</button>';
   }).join('');
   return '<section class="select guide-select"><p class="kicker">'+role()+'</p><h1>'+(guide?'누구에게 사기칠까?':'누구로 플레이할까?')+'</h1><div class="choices">'+cards+'</div>'+
-    '<p class="bio">'+stories[selected].quote+'</p><p class="goal">'+(guide?'성공 조건 · 손님이 정식 계약서에 서명해야 해요.':'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
+    '<p class="bio">'+(guide && isCleared(selected)?signedReviews[stories[selected].id].reflection:stories[selected].quote)+'</p><p class="goal">'+(guide?'성공 조건 · 손님이 정식 계약서에 서명해야 해요.':'성공 조건 · 위험한 계약을 보류하거나 자리를 떠나세요.')+'</p><div class="pick-actions">'+
     button('start',cast[selected].name+(guide?' 만나기':'로 방문하기'))+button('home','시점 다시 고르기','text-btn')+'</div>'+issue()+'</section>';
 }
 function setEvidence(){
@@ -181,6 +231,7 @@ function setEvidence(){
   $('price-note').textContent=paper?.note||s.priceNote;
 }
 function render(){
+  updatePortrait();
   $('home').hidden=s.screen==='title';$('home').disabled=s.busy;
   $('flyer').hidden=!['chat','decision'].includes(s.screen);
   const showMeter=['chat','decision'].includes(s.screen);
@@ -194,7 +245,7 @@ function render(){
   let html;
   switch(s.screen){
     case 'title':
-      html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>계약 전,<br> 읽음.</h1><p class="synopsis">방을 보러 온 세 사람. <br>서명하기 전, 어떤 말을 주고받을까.</p><div class="start-modes">'+button('guide','사기꾼으로 전세사기 배우기')+button('tenant','사기 당하기','secondary')+'</div>'+issue()+'</section>';break;
+      html='<section class="splash"><p class="kicker">부산 남구 · 전세사기 심리 시뮬레이션</p><h1>전세역전</h1><p class="synopsis">방을 보러 온 세 사람. <br>서명하기 전, 어떤 말을 주고받을까.</p><div class="start-modes">'+button('guide','사기꾼으로 전세사기 배우기')+button('tenant','사기 당하기','secondary')+'</div>'+issue()+'</section>';break;
     case 'pick':
       html=characterPicker();break;
     case 'chat':html=conversation();break;
@@ -303,7 +354,7 @@ $('music').onclick=()=>{
   try { localStorage.setItem('jeonse-bgm',startWithMusic?'on':'off'); } catch {}
   if(startWithMusic)playMusic();else bgm.pause();
 };
-window.render_game_to_text=()=>JSON.stringify({scene:s.screen,mode:s.mode,actor:onstage(),guest:s.guest,verdict:panel.querySelector('.verdict')?.textContent,gesture:action,location:background(),turn:s.log.length,suspicion:suspicion(),question:s.question,ending:lastTurn()?.ending,flyer:!$('flyer').hidden,dialog:$('paper').open,story:s.story,checks:lastTurn()?.checks||[],cleared:Object.keys(stories).filter(isCleared),musicPlaying:!bgm.paused,visible:panel.innerText.slice(0,660),coordinates:'origin top left; x right; y down'});
+window.render_game_to_text=()=>JSON.stringify({scene:s.screen,mode:s.mode,actor:onstage(),guest:s.guest,verdict:panel.querySelector('.verdict')?.textContent,gesture:action,portrait:aftermathImages.get(aftermathGuest)?'aftermath':'consultation',location:background(),turn:s.log.length,suspicion:suspicion(),question:s.question,ending:lastTurn()?.ending,flyer:!$('flyer').hidden,dialog:$('paper').open,story:s.story,checks:lastTurn()?.checks||[],cleared:Object.keys(stories).filter(isCleared),musicPlaying:!bgm.paused,visible:panel.innerText.slice(0,660),coordinates:'origin top left; x right; y down'});
 window.advanceTime=ms=>paint(Math.max(0,ms)/1000);
 render();
 Promise.all([
