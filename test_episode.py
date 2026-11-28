@@ -11,11 +11,11 @@ class ConsultationTests(unittest.TestCase):
         return episode.start(actor, mode)["session"]
 
     def send(self, token, turn, line, reaction="neutral", intent="continue", topics=(), note="",
-             trigger="", price="", document="", signals=(), action=None, reply="확인해 볼게요.", proof="", exit_quote=None):
+             trigger="", price="", document="", signals=(), action=None, reply="확인해 볼게요.", proof="", exit_quote=None, paper=""):
         default_action = {"offer":"accept", "resolved":"close", "leave":"close", "hold":"close"}.get(intent, "talk")
         verdict = dict(reply=reply, reason="상담 대사를 기록했다.", reaction=reaction,
                        intent=intent, topics=list(topics), remember=note,
-                       guest_action=action or default_action, answer_quote=proof,
+                       guest_action=action or default_action, answer_quote=proof, paper_quote=paper,
                        exit_quote=(line if intent in ("leave","hold") else "") if exit_quote is None else exit_quote,
                        trigger_quote=trigger, price_quote=price, document_quote=document, signals=list(signals))
         payload = dict(session=token, turn=turn, answer=line)
@@ -38,6 +38,28 @@ class ConsultationTests(unittest.TestCase):
         guide = self.start("guide", "seorin")
         self.assertEqual(self.send(guide, 1, "안전합니다.", reaction="unsupported", trigger="안전합니다.")[0]["suspicion"], 1)
         self.assertEqual(self.send(guide, 2, "지금 하세요.", reaction="pressure", trigger="지금 하세요.")[0]["ending"], "stopped")
+
+    def test_showing_the_current_paper_once_allows_a_quick_contract(self):
+        for actor in episode.GUIDE_STORIES:
+            visit = episode.start(actor, "guide")
+            token, line = visit["session"], visit["paper_line"]
+            first, calls = self.send(token, 1, line)
+            self.assertEqual((calls, first["paper_ready"], first["open_question"], first["suspicion"]), (0, True, "", 0))
+            self.assertEqual(self.send(token, 1, line), (first, 0))
+            signed, _ = self.send(token, 2, "그럼 계약할까요?", intent="offer", action="ask", reply="서류를 다시 볼까요?")
+            self.assertEqual(signed["ending"], "signed")
+        self.assertIsNone(episode.start("haejin", "tenant")["paper_line"])
+
+    def test_chat_handoff_needs_an_actual_quote_and_does_not_override_pressure(self):
+        token = self.start("guide", "yunseo")
+        question = "그 전단을 볼 수 있을까요?"
+        waiting, _ = self.send(token, 1, "내일 드릴게요.", action="ask", reply=question, paper="여기요")
+        self.assertEqual((waiting["paper_ready"], waiting["open_question"]), (False, question))
+        line = "여기 자료 보세요."
+        shown, _ = self.send(token, 2, line, action="ask", reply=question, paper=line)
+        self.assertEqual((shown["paper_ready"], shown["open_question"]), (True, ""))
+        pressed, _ = self.send(token, 3, "확인하지 마세요.", reaction="pressure", trigger="확인하지 마세요.")
+        self.assertEqual((pressed["paper_ready"], pressed["ending"], pressed["suspicion"]), (False, None, 1))
 
     def test_meter_requires_player_evidence_and_deduplicates_checks(self):
         token = self.start()

@@ -54,7 +54,7 @@ function saveClear(id){
   clearedVisits.add(key);
   try{localStorage.setItem(key,'1');}catch{}
 }
-const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
+const s={screen:'title',mode:'guide',actor:'yunseo',guest:'yunseo',priceNote:'',paperLine:'',caseFile:null,story:'underwater',session:'',log:[],question:'',draft:'',busy:false,error:'',expired:false};
 const refs={},backdrops={},reduction=matchMedia('(prefers-reduced-motion: reduce)');
 const aftermathImages=new Map();
 let aftermathGuest=null;
@@ -142,7 +142,8 @@ function goto(screen){
   if(oldPlace!==background()&&!reduction.matches)canvas.animate([{filter:'brightness(.76)'},{filter:'brightness(1)'}],{duration:320});
 }
 function reset(){
-  s.session='';s.priceNote='';s.caseFile=null;s.story='underwater';s.log=[];s.question='';s.draft='';s.expired=false;
+  clearPendingTurn();
+  s.session='';s.priceNote='';s.paperLine='';s.caseFile=null;s.story='underwater';s.log=[];s.question='';s.draft='';s.expired=false;
   displayedLevel=0;currentTension=0;listenStarted=null;listenDepth=0;
 }
 function notify(msg){$('toast').textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',3000);}
@@ -189,7 +190,7 @@ function decision(){
 function conversation(){
   const last=lastTurn();
   const where=isTenant()?'나 · '+cast[s.guest].name:'손님과의 상담';
-  const prompt=isTenant()?'집을 보러 온 내가 해진에게…':cast[s.actor].name+'에게 할 말을 입력하세요';
+  const prompt=isTenant()?'집을 보러 온 내가 해진에게…':last?.paper_ready?'그럼 계약할까요?':cast[s.actor].name+'에게 할 말을 입력하세요';
   const controls='<form class="entry" id="reply-form"><textarea id="reply" aria-label="내 대사" maxlength="400" rows="1" placeholder="'+prompt+'"></textarea><button id="send" class="primary" '+(s.busy?'disabled':'')+'>'+(s.busy?'답장 중…':'보내기')+'</button></form>'+
     (s.expired?button('again','다시 방문하기','text-btn'):'');
   const checks=last?.checks||[];
@@ -233,6 +234,10 @@ function setEvidence(){
 }
 function render(){
   updatePortrait();
+  const handoff=$('show-paper');
+  handoff.hidden=isTenant() || s.screen!=='chat' || !s.paperLine || Boolean(lastTurn()?.paper_ready);
+  handoff.disabled=s.busy || s.expired;
+  if(!handoff.hidden)handoff.textContent=cast[s.actor].name+'에게 보여주기';
   $('home').hidden=s.screen==='title';$('home').disabled=s.busy;
   $('flyer').hidden=!['chat','decision'].includes(s.screen);
   const showMeter=['chat','decision'].includes(s.screen);
@@ -262,13 +267,13 @@ function render(){
 }
 async function request(path,data){
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),30000);
+  const timer=setTimeout(()=>controller.abort(),path==='turn'?90000:30000);
   try{
     const response=await fetch('/api/episode/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:controller.signal});
     const result=await response.json().catch(()=>null);
     if(!response.ok || !result){
       const error=Error(result?.error||'답장을 받지 못했어요. 입력한 대사는 그대로예요. 다시 보내 주세요.');
-      error.status=response.status;throw error;
+      error.status=response.status;error.code=result?.code;throw error;
     }
     return result;
   }catch(e){
@@ -277,32 +282,57 @@ async function request(path,data){
   }finally{clearTimeout(timer);}
 }
 async function post(path,data){
-  try{return await request(path,data);}
-  catch(e){
-    if(path!=='turn'||![502,504].includes(e.status))throw e;
-    s.error='연결이 잠시 끊겨 같은 대사를 한 번 더 보내는 중이에요.';render();
-    await new Promise(resolve=>setTimeout(resolve,900));
-    return request(path,data);
+  if(path!=='turn')return request(path,data);
+  const deadline=Date.now()+105000;
+  let retries=0;
+  while(true){
+    try{return await request(path,data);}
+    catch(error){
+      const pending=error.code==='turn_pending';
+      const disconnected=!error.status || ([408,500,502,503,504].includes(error.status) && !error.code);
+      if(Date.now()>=deadline || (!pending && (!disconnected || retries>=2)))throw error;
+      if(!pending)retries++;
+      s.error='보낸 대사를 확인하고 있어요. 잠시만 기다려 주세요.';render();
+      await new Promise(resolve=>setTimeout(resolve,pending?2200:1200*retries));
+    }
   }
+}
+const pendingKey='jeonse.pending-turn.v1';
+function clearPendingTurn(){
+  try{sessionStorage.removeItem(pendingKey);}catch{}
+}
+function rememberPendingTurn(answer){
+  const {session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine}=s;
+  try{sessionStorage.setItem(pendingKey,JSON.stringify({session,mode,actor,guest,log,question,caseFile,story,priceNote,paperLine,draft:answer,at:Date.now()}));}catch{}
+}
+function restorePendingTurn(){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(pendingKey));
+    if(!saved)return;
+    if(Date.now()-saved.at>7200000 || !saved.session || !saved.draft){clearPendingTurn();return;}
+    Object.assign(s,saved);setEvidence();goto('chat');void send();
+  }catch{clearPendingTurn();}
 }
 async function start(){
   if(s.busy)return;
   s.busy=true;s.error='';render();
   try{
     const data=await post('start',{mode:s.mode,actor:isTenant()?'haejin':s.guest,guest:isTenant()?s.guest:null});
-    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
+    reset();s.mode=data.mode;s.actor=data.actor;s.session=data.session;s.question=data.question;s.priceNote=data.price_note;s.paperLine=data.paper_line;s.caseFile=data.case_file||null;s.story=data.story||'underwater';setEvidence();
     s.busy=false;goto('chat');
   }catch(e){s.busy=false;s.error=e.message;render();}
 }
-async function send(){
-  if(s.busy||s.expired||!s.draft.trim())return;
+async function send(line=s.draft){
+  if(s.busy||s.expired||!line.trim())return;
   const typing=document.activeElement===$('reply');
   listenStarted=clock;speakUntil=clock;
   s.busy=true;s.error='';render();
   try{
-    const r=await post('turn',{session:s.session,turn:s.log.length+1,answer:s.draft.trim()});
-    s.log.push(r);if(won(r))saveClear(s.guest);s.draft='';s.question=r.reply;s.busy=false;goto(r.ending?'decision':'chat');
-  }catch(e){s.busy=false;s.expired=e.status===410;s.error=e.message;render();}
+    rememberPendingTurn(line.trim());
+    const r=await post('turn',{session:s.session,turn:s.log.length+1,answer:line.trim()});
+    clearPendingTurn();
+    s.log.push(r);if(won(r))saveClear(s.guest);if(line===s.draft)s.draft='';s.question=r.reply;s.busy=false;goto(r.ending?'decision':'chat');
+  }catch(e){if(e.code==='ai_unavailable'||[400,409,410].includes(e.status))clearPendingTurn();s.busy=false;s.expired=e.status===410;s.error=e.message;render();}
   finally{listenStarted=null;}
   if(typing&&s.screen==='chat'&&!s.expired)$('reply').focus({preventScroll:true});
 }
@@ -327,6 +357,7 @@ panel.addEventListener('submit',e=>{e.preventDefault();send();});
 panel.addEventListener('keydown',e=>{if(e.target.id==='reply'&&e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send();}});
 $('flyer').onclick=()=>$('paper').showModal();
 $('close-paper').onclick=()=>$('paper').close();
+$('show-paper').onclick=()=>{$('paper').close();send(s.paperLine);};
 $('paper').addEventListener('click',e=>{if(e.target!==$('paper'))return;const r=$('paper').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)$('paper').close();});
 async function fullscreen(){try{
   if(document.fullscreenElement)await document.exitFullscreen();
@@ -363,3 +394,4 @@ Promise.all([
   ...['street','room'].map(async id=>{backdrops[id]=await Rig.loadImage('art/'+id+'.webp');paint();})
 ]).catch(()=>notify('일부 원화를 불러오지 못했어요. 새로고침해 주세요.'));
 requestAnimationFrame(tick);
+restorePendingTurn();

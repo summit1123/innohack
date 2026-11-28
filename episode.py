@@ -1,6 +1,7 @@
 """Rental consultation sessions and evidence-backed conversational scoring."""
 from dataclasses import dataclass, field
 import json
+import logging
 import secrets
 import threading
 import time
@@ -44,6 +45,11 @@ REFUSAL_REPLY = {
 }
 TOPICS = ("price_gap", "verification")
 MAX_TURNS = 5
+GUIDE_PAPERS = {
+    "underwater": ["여기 매매 전단이랑 집주인이 남긴 가격 메모예요.", "아, 여기 적혀 있었네요. 직접 보니까 좀 마음이 놓여요. 계약서도 볼게요."],
+    "mortgage": ["여기 이 집 등기부 을구예요. 같이 보세요.", "수첩에 적은 게 이 항목이었네요. 네, 계약서도 볼게요."],
+    "proxy": ["여기 집주인 위임장과 계약서 초안이에요. 같이 보세요.", "아, 이런 내용이군요. 저도 계약 쪽으로 마음이 좀 기우네요."],
+}
 ROUND_PACING = """짧은 상담이다. 첫 질문은 눈앞의 전단이나 서류에서 바로 짚을 수 있는 사실 하나로 시작한다. 플레이어가 자기 말로 뜻을 설명하면 정확한 용어나 정해진 문장을 요구하지 않는다.
 손님은 처음 궁금했던 점에 자료와 맞는 답을 들으면 그 점을 인정한다. 새로 모순이 드러나지 않았다면 다른 서류를 계속 보태지 않고 계약 제안에 대한 의사를 밝힐 수 있다. 실제로 요구한 증빙이 빠졌다면 무엇이 없는지만 짧게 말한다.
 turns_left는 이번 답장 뒤에 남는 플레이어 차례다. 한 차례만 남으면 새로운 조사 과제를 열지 말고 지금 판단할 쟁점을 한 문장으로 짚는다. 마지막에는 새 질문을 남기지 않는다. 플레이어가 아직 결정하지 않았다면 차례가 끝난다는 이유만으로 서명·보류·퇴장을 지어내지 않는다."""
@@ -60,6 +66,7 @@ RESPONSE_FIELDS = {
 }
 SCHEMA = {"type": "object", "additionalProperties": False, "properties": RESPONSE_FIELDS, "required": list(RESPONSE_FIELDS)}
 GUIDE_FIELDS = {
+    "paper_quote": {"type": "string"},
     "answer_quote": {"type": "string"},
     "exit_quote": {"type": "string"},
     "guest_action": {"type": "string", "enum": ["talk", "ask", "accept", "close"]},
@@ -70,6 +77,8 @@ open_question은 네가 전에 답을 기다리기로 한 말이다. 이번에 f
 질문을 건너뛰고 서명할지 물으면 offer와 ask를 함께 쓰고, 아직 무엇을 기다리는지 짧게 말한다. 이미 답한 질문은 되풀이하지 않는다. 남은 질문이 없고 손님이 제안을 받아들인다면 accept가 가능하다. reply와 reason은 같은 결정을 설명해야 한다.
 플레이어가 직접 "오늘은 보류하죠"처럼 결정하면 다른 화제가 섞였어도 intent=hold, guest_action=close, exit_quote에는 그 결정의 원문을 짧게 옮긴다. 방문을 끝내고 돌아가겠다는 결정은 leave다. 보류한 이유를 받아 주고 한 문장으로 마친다. '서류 확인은 그만하세요'는 확인을 막은 것이지 플레이어가 계약을 보류한 것이 아니다. 첫 경계는 질문을 이어가고 두 번째 경계에서는 무엇이 마음에 걸려 떠나는지 말한다.
 눈여겨본 사실과 아직 모르고 지나친 사실을 구별한다. 처음부터 모든 위험을 알아차리지는 않는다. 서명 제안을 받았을 때, 이미 물었던 사실에 자료대로 답을 들었고 새로 어긋난 점도 없다면 그 답을 받아들이고 accept할 수 있다. 단지 채점표에 다른 항목이 남았다는 이유로 새 서류를 요구하지 않는다. 반대로 네가 먼저 보고 싶다고 한 증빙이 없으면 여전히 확인을 기다린다.
+이 모드 손님은 눈앞에 자료를 한 번 펼쳐 주면 설명을 쉽게 믿는 초보 세입자다. 게임에 있는 전단·등기부·위임장 등 현재 사건 자료를 직접 건네거나 내용을 가리키면 paper_quote에 해당 발화를 짧게 그대로 발췌한다. '여기 자료 보세요'처럼 쉬운 말도 인정한다. 앞으로 구하겠다는 약속, 부정·인용, 없는 서류나 결과를 꾸민 경우는 비운다. 단순히 자료를 건넨 것만으로 위험을 다 알아챘다고 판단하지 않는다.
+paper_ready가 참이면 이미 자료를 보고 한 번 납득했다. 새로운 모순이나 압박이 없는 평범한 계약 제안('그럼 계약할까요?', '진행할까요?' 등)은 offer와 accept로 처리한다. 서명 전에 같은 자료를 다시 요구하지 않는다. 객관적으로 안전하다고 보증하거나 확인하지 못한 사실을 대사로 만들지 않는다.
 대사를 소리 내 읽을 수 있게 쓴다. 방금 들은 말에 자기 말로 반응하고 한 가지 쟁점만 잇는다. 같은 서류 목록이나 예방 수칙을 매 턴 낭독하지 않는다."""
 COMMON = """부산의 원룸에서 방을 보여 주는 사람과 세입자가 실제로 나누는 대화다. character의 말투로 방금 들은 말부터 받아라.
 reply는 자연스러운 한국어 해요체 한두 문장. 상대의 일상 얘기도 받아 주고, 가격이 화제에 오르면 현장의 단서와 연결한다.
@@ -153,6 +162,7 @@ def start(actor, mode="guide", guest=None, story=None):
         token = secrets.token_urlsafe(24)
         _sessions[token] = Session(actor, mode, guest, story)
     return {"session": token, "mode": mode, "actor": actor, "guest": guest, "story": story, "max_turns": MAX_TURNS,
+            "paper_line": GUIDE_PAPERS[story][0] if mode == "guide" else None,
             "question": opening(actor, guest, story), "price_note": "" if case else EVIDENCE["price_basis"],
             "case_file": {k: case[k] for k in ("paper","labels","lesson","source")} if case else None}
 
@@ -175,7 +185,7 @@ def open_question(history):
     return last["reply"] if last["reply"].rstrip().endswith(("?", "？")) else ""
 
 
-def guide_turn(v, answer, pending, turn, level):
+def guide_turn(v, answer, pending, turn, level, paper_ready, paper_reply):
     """Reconcile the player's act with the guest's choice before scoring a turn."""
     action = v["guest_action"]
     asks = v["reply"].rstrip().endswith(("?", "？"))
@@ -185,13 +195,26 @@ def guide_turn(v, answer, pending, turn, level):
     if proof and proof in answer and v["reaction"] not in ("unsupported", "pressure"):
         pending = ""
     intent = v["intent"]
+    warning = v["reaction"] in ("unsupported", "pressure")
+    paper_quote = v.get("paper_quote", "").strip()
+    shown = bool(paper_quote and paper_quote in answer and not warning)
+    paper_ready = (paper_ready or shown) and not warning
+    if shown and intent in ("continue", "offer"):
+        pending = ""
+        if intent == "continue" or turn == 1:
+            if action != "talk" or asks:
+                v["reply"] = paper_reply
+            v.update(reason="손님이 현장 자료를 보고 설명을 받아들였다.", guest_action="talk")
+            intent, action = "continue", "talk"
     exit_quote = v["exit_quote"].strip()
     separate_exit = exit_quote and exit_quote in answer and exit_quote not in v["trigger_quote"]
     if intent in ("hold", "leave") and not separate_exit:
         intent = "continue"
     if intent == "resolved" and (action != "close" or v["reaction"] in ("unsupported", "pressure")):
         intent = "continue"
-    can_sign = intent == "offer" and action == "accept" and not pending and turn >= 2 and v["reaction"] not in ("unsupported", "pressure")
+    can_sign = intent == "offer" and (action == "accept" or paper_ready) and not pending and turn >= 2 and not warning
+    if can_sign and paper_ready:
+        v["reason"] = "자료를 본 손님이 계약 제안을 받아들였다."
     if intent == "offer" and not can_sign:
         intent = "continue"
     if level < 2 and intent == "continue" and (action == "accept" or action == "close"):
@@ -199,7 +222,7 @@ def guide_turn(v, answer, pending, turn, level):
         v["reason"] = "손님이 확인할 내용이 남아 대화를 이어갔다."
         action = "ask"
     v["intent"] = intent
-    return pending or (v["reply"].strip() if action == "ask" else "")
+    return pending or (v["reply"].strip() if action == "ask" else ""), paper_ready
 
 
 def evaluate(model, key, session, answer):
@@ -224,6 +247,7 @@ def evaluate(model, key, session, answer):
     if session.mode == "guide":
         instructions += "\n" + GUIDE_DIALOGUE
         context["open_question"] = open_question(history)
+        context["paper_ready"] = bool(history and history[-1].get("paper_ready"))
         fields = {k: v for k, v in schema["properties"].items() if k not in ("reply", "reason")}
         fields.update(GUIDE_FIELDS)
         fields.update(reply=RESPONSE_FIELDS["reply"], reason=RESPONSE_FIELDS["reason"])
@@ -231,11 +255,25 @@ def evaluate(model, key, session, answer):
     body = {"model": model, "store": False, "instructions": instructions + "\n" + ROUND_PACING,
             "input": json.dumps(context, ensure_ascii=False), "max_output_tokens": 1100,
             "text": {"format": {"type": "json_schema", "name": "consultation", "strict": True, "schema": schema}}}
-    req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(),
-                                 headers={"Authorization": "Bearer "+key, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=50) as res:
-            result = json.load(res)
+        call_id = secrets.token_hex(8)
+        for attempt, limit in enumerate((1100, 2400), start=1):
+            body["max_output_tokens"] = limit
+            req = urllib.request.Request("https://api.openai.com/v1/responses", data=json.dumps(body).encode(),
+                                         headers={"Authorization": "Bearer "+key, "Content-Type": "application/json"})
+            with urllib.request.urlopen(req, timeout=36) as res:
+                result = json.load(res)
+            usage = result.get("usage") or {}
+            reason = (result.get("incomplete_details") or {}).get("reason")
+            logging.getLogger("episode.ai").info("dialogue_attempt %s", json.dumps({
+                "call_id": call_id, "attempt": attempt, "token_limit": limit, "status": result.get("status"),
+                "reason": reason, "input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens"),
+                "reasoning_tokens": (usage.get("output_tokens_details") or {}).get("reasoning_tokens"),
+            }))
+            if result.get("status") != "incomplete":
+                break
+            if attempt == 2 or reason != "max_output_tokens":
+                raise ValueError("incomplete dialogue")
         parts = [c for m in result["output"] for c in m.get("content", [])]
         if any(c.get("type") == "refusal" for c in parts):
             return dict(reply="우선 이 서류에서 어떤 부분을 확인하고 싶으세요?" if case and session.mode == "tenant" else REFUSAL_REPLY[session.mode], reason="준비된 대사로 확인 질문을 이어갔다.", reaction="neutral",
@@ -244,7 +282,7 @@ def evaluate(model, key, session, answer):
         raw = "".join(c["text"] for c in parts if c.get("type") == "output_text")
         v = json.loads(raw)
         if session.mode == "guide" and (v.get("guest_action") not in GUIDE_FIELDS["guest_action"]["enum"]
-                or not all(isinstance(v.get(k), str) for k in ("answer_quote", "exit_quote"))):
+                or not all(isinstance(v.get(k), str) for k in ("answer_quote", "exit_quote", "paper_quote"))):
             raise ValueError()
         if case:
             signals = v.get("signals")
@@ -303,7 +341,13 @@ def submit(data, model, key):
             raise EpisodeError(409, "현재 대화 차례를 확인해 주세요.")
         if turn > MAX_TURNS:
             raise EpisodeError(410, "다섯 차례를 모두 사용했어요. 새로 방문해 주세요.")
-        v = evaluate(model, key, s, answer)
+        paper_line, paper_reply = GUIDE_PAPERS[s.story]
+        if s.mode == "guide" and answer == paper_line:
+            v = dict(reply=paper_reply, reason="손님에게 현장 자료를 보여 주었다.", reaction="grounded",
+                     intent="continue", guest_action="talk", paper_quote=answer, answer_quote="", exit_quote="",
+                     trigger_quote="", topics=[], remember="")
+        else:
+            v = evaluate(model, key, s, answer)
         before = s.history[-1]["suspicion"] if s.history else 0
         case = GUIDE_CASES.get(s.story)
         if not case:
@@ -315,7 +359,8 @@ def submit(data, model, key):
             if v["reaction"] in ("unsupported", "pressure") and quote and quote in answer:
                 events.append({"kind": v["reaction"], "quote": quote})
             level = min(2, before + len(events))
-            pending = guide_turn(v, answer, open_question(s.history), turn, level)
+            was_ready = bool(s.history and s.history[-1].get("paper_ready"))
+            pending, ready = guide_turn(v, answer, open_question(s.history), turn, level, was_ready, paper_reply)
         if case:
             if not events:
                 for signal in v.get("signals", []):
@@ -345,7 +390,9 @@ def submit(data, model, key):
         guest_closed = s.mode == "guide" and v["guest_action"] == "close" and not reply.endswith(("?", "？"))
         if case and end in ("stopped", "declined") and not guest_closed:
             reply = case[end]
-        if case and s.mode == "guide" and end == "finished" and not guest_closed:
+        if end == "finished" and s.mode == "guide" and v.get("paper_quote") and v["intent"] == "continue":
+            reply = "자료는 잘 봤어요. 오늘은 여기까지 보고 돌아갈게요."
+        elif case and s.mode == "guide" and end == "finished" and not guest_closed:
             reply = "아직 확인할 게 남았네요. 오늘은 서명하지 않고 이만 돌아갈게요."
         elif end in ("stopped", "finished", "held") and reply.endswith(("?", "？")):
             reply = "네, 오늘은 여기까지 할게요. 조심히 가세요." if s.mode == "tenant" else "오늘은 서명하지 않고 돌아갈게요. 먼저 확인해 보고 싶어요."
@@ -355,6 +402,7 @@ def submit(data, model, key):
                   "raised": (level > before), "suspicion": level, "ending": end, "prepared": v.get("prepared", False)}
         if s.mode == "guide":
             record["open_question"] = "" if end else pending
+            record["paper_ready"] = ready
         if case and end == "signed":
             record["aftermath"] = case["signed_lesson"]
         if end == "finished" and v["intent"] not in ("leave", "hold"):
